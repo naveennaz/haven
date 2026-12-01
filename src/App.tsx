@@ -1,0 +1,227 @@
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { SearchBar } from './components/SearchBar'
+import { TagFilter } from './components/TagFilter'
+import { AlbumGrid } from './components/AlbumGrid'
+import { AlbumDetail } from './components/AlbumDetail'
+import { AdminPanel } from './components/AdminPanel'
+import {
+  fetchAlbum,
+  fetchAlbumSummaries,
+  type AlbumSummary,
+} from './lib/galleryApi'
+import type { Album } from './types'
+import './App.css'
+
+function isAdminPath(): boolean {
+  return window.location.pathname.replace(/\/+$/, '') === '/admin'
+}
+
+function GalleryApp() {
+  const [albums, setAlbums] = useState<AlbumSummary[]>([])
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>(
+    'loading',
+  )
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [tag, setTag] = useState('All')
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [openAlbum, setOpenAlbum] = useState<Album | null>(null)
+  const [detailState, setDetailState] = useState<'idle' | 'loading' | 'error'>(
+    'idle',
+  )
+  const [detailError, setDetailError] = useState<string | null>(null)
+
+  const deferredQuery = useDeferredValue(query)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoadState('loading')
+    setLoadError(null)
+
+    fetchAlbumSummaries()
+      .then((list) => {
+        if (cancelled) return
+        setAlbums(list)
+        setLoadState('ready')
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setAlbums([])
+        setLoadState('error')
+        setLoadError(
+          error instanceof Error ? error.message : 'Failed to load albums',
+        )
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!openId) {
+      setOpenAlbum(null)
+      setDetailState('idle')
+      setDetailError(null)
+      return
+    }
+
+    let cancelled = false
+    setDetailState('loading')
+    setDetailError(null)
+    setOpenAlbum(null)
+
+    fetchAlbum(openId)
+      .then((album) => {
+        if (cancelled) return
+        setOpenAlbum(album)
+        setDetailState('idle')
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setOpenAlbum(null)
+        setDetailState('error')
+        setDetailError(
+          error instanceof Error ? error.message : 'Failed to load album',
+        )
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [openId])
+
+  const allTags = useMemo(() => {
+    const tags = Array.from(new Set(albums.flatMap((a) => a.tags))).sort()
+    return ['All', ...tags] as const
+  }, [albums])
+
+  const filtered = useMemo(() => {
+    const q = deferredQuery.trim().toLowerCase()
+    return albums.filter((album) => {
+      const matchesTag = tag === 'All' || album.tags.includes(tag)
+      if (!matchesTag) return false
+      if (!q) return true
+      return (
+        album.title.toLowerCase().includes(q) ||
+        album.location.toLowerCase().includes(q) ||
+        album.date.includes(q) ||
+        album.tags.some((t) => t.toLowerCase().includes(q)) ||
+        album.description.toLowerCase().includes(q) ||
+        album.id.toLowerCase().includes(q)
+      )
+    })
+  }, [albums, deferredQuery, tag])
+
+  const heroCover =
+    albums.find((album) => album.cover)?.cover ||
+    openAlbum?.cover ||
+    ''
+
+  if (openId) {
+    return (
+      <div className="app">
+        <div className="app__atmosphere" aria-hidden="true" />
+        {detailState === 'loading' ? (
+          <div className="catalog-status" role="status">
+            <p>Loading album…</p>
+          </div>
+        ) : null}
+        {detailState === 'error' ? (
+          <div className="catalog-status catalog-status--error" role="alert">
+            <p>{detailError || 'Could not open this album.'}</p>
+            <button type="button" className="catalog-status__action" onClick={() => setOpenId(null)}>
+              Back to albums
+            </button>
+          </div>
+        ) : null}
+        {openAlbum ? (
+          <AlbumDetail album={openAlbum} onBack={() => setOpenId(null)} />
+        ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <div className="app">
+      <div className="app__atmosphere" aria-hidden="true" />
+
+      <header className="hero">
+        <div className="hero__visual" aria-hidden="true">
+          {heroCover ? (
+            <img src={heroCover} alt="" className="hero__image" />
+          ) : (
+            <div className="hero__image hero__image--fallback" />
+          )}
+          <div className="hero__veil" />
+        </div>
+        <div className="hero__copy">
+          <p className="hero__brand">Haven</p>
+          <h1 className="hero__headline">Your visual archive</h1>
+          <p className="hero__support">
+            Browse photo and video albums stored in your R2 bucket.
+          </p>
+          <div className="hero__controls">
+            <SearchBar value={query} onChange={setQuery} />
+          </div>
+        </div>
+      </header>
+
+      <main className="catalog">
+        <div className="catalog__toolbar">
+          {allTags.length > 1 ? (
+            <TagFilter tags={allTags} active={tag} onChange={setTag} />
+          ) : null}
+          <p className="catalog__count" aria-live="polite">
+            {loadState === 'loading'
+              ? 'Loading…'
+              : `${filtered.length} ${filtered.length === 1 ? 'album' : 'albums'}`}
+          </p>
+        </div>
+
+        {loadState === 'loading' ? (
+          <div className="catalog-status" role="status">
+            <p>Loading albums from R2…</p>
+          </div>
+        ) : null}
+
+        {loadState === 'error' ? (
+          <div className="catalog-status catalog-status--error" role="alert">
+            <p>{loadError || 'Could not load albums.'}</p>
+            <p className="catalog-status__hint">
+              Confirm the API is running and R2 credentials are set, then refresh.
+            </p>
+          </div>
+        ) : null}
+
+        {loadState === 'ready' ? (
+          <AlbumGrid
+            albums={filtered}
+            onOpen={setOpenId}
+            emptyMessage={
+              albums.length === 0
+                ? 'No albums yet. Upload media in Admin with a folder prefix (e.g. albums/japan-2024), then refresh.'
+                : undefined
+            }
+          />
+        ) : null}
+      </main>
+
+      <footer className="footer">
+        <span>Haven</span>
+        <a className="footer__admin" href="/admin">
+          Admin
+        </a>
+      </footer>
+    </div>
+  )
+}
+
+function App() {
+  if (isAdminPath()) {
+    return <AdminPanel />
+  }
+  return <GalleryApp />
+}
+
+export default App

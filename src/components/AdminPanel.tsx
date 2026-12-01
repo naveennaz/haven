@@ -1,0 +1,1567 @@
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from 'react'
+import {
+  clearStoredSessionToken,
+  deleteBucketObject,
+  fetchHealth,
+  formatBytes,
+  getStoredSessionToken,
+  listBucketObjects,
+  loginAdmin,
+  logoutAdmin,
+  mediaKindForKey,
+  previewUrlForObject,
+  setStoredSessionToken,
+  uploadFileToR2,
+  type HealthResponse,
+  type ListedObject,
+  type MediaKind,
+} from '../lib/adminApi'
+import './AdminPanel.css'
+
+type UploadStatus = 'queued' | 'uploading' | 'done' | 'error' | 'cancelled'
+
+type UploadItem = {
+  id: string
+  file: File
+  relativeKey: string
+  status: UploadStatus
+  progress: number
+  error?: string
+  remoteKey?: string
+}
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/** Client-side page size over current-level folders + files. */
+const OBJECTS_PAGE_SIZE = 10
+/** How many numbered page buttons to show when enough pages exist. */
+const PAGINATION_PAGE_WINDOW = 5
+
+type BrowseRow =
+  | { kind: 'folder'; prefix: string; name: string }
+  | { kind: 'file'; object: ListedObject }
+
+/** Zero-based page indexes centered on `currentPage`, capped at `windowSize`. */
+function visiblePageIndexes(
+  currentPage: number,
+  totalPages: number,
+  windowSize = PAGINATION_PAGE_WINDOW,
+): number[] {
+  if (totalPages <= windowSize) {
+    return Array.from({ length: totalPages }, (_, i) => i)
+  }
+  const half = Math.floor(windowSize / 2)
+  let start = currentPage - half
+  let end = currentPage + half
+  if (start < 0) {
+    start = 0
+    end = windowSize - 1
+  } else if (end > totalPages - 1) {
+    end = totalPages - 1
+    start = totalPages - windowSize
+  }
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i)
+}
+
+function normalizeBrowsePrefix(raw: string): string {
+  const cleaned = raw.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '')
+  return cleaned ? `${cleaned}/` : ''
+}
+
+function parentBrowsePrefix(prefix: string): string {
+  const cleaned = normalizeBrowsePrefix(prefix).replace(/\/+$/, '')
+  if (!cleaned) return ''
+  const slash = cleaned.lastIndexOf('/')
+  if (slash < 0) return ''
+  return `${cleaned.slice(0, slash)}/`
+}
+
+function folderNameFromPrefix(folderPrefix: string, currentPrefix: string): string {
+  const relative = folderPrefix
+    .slice(normalizeBrowsePrefix(currentPrefix).length)
+    .replace(/\/+$/, '')
+  const parts = relative.split('/').filter(Boolean)
+  return parts[parts.length - 1] || relative || folderPrefix
+}
+
+function breadcrumbSegments(prefix: string): { label: string; prefix: string }[] {
+  const cleaned = normalizeBrowsePrefix(prefix).replace(/\/+$/, '')
+  if (!cleaned) return []
+  const parts = cleaned.split('/').filter(Boolean)
+  const segments: { label: string; prefix: string }[] = []
+  let path = ''
+  for (const part of parts) {
+    path = path ? `${path}/${part}` : part
+    segments.push({ label: part, prefix: `${path}/` })
+  }
+  return segments
+}
+
+function isMediaFile(file: File): boolean {
+  return file.type.startsWith('image/') || file.type.startsWith('video/')
+}
+
+function fileRelativeKey(file: File): string {
+  const path =
+    (file as File & { webkitRelativePath?: string }).webkitRelativePath ||
+    file.name
+  return path.replace(/\\/g, '/').replace(/^\/+/, '')
+}
+
+function createUploadItems(fileList: FileList | File[]): UploadItem[] {
+  return Array.from(fileList)
+    .filter(isMediaFile)
+    .map((file) => ({
+      id: `${file.name}-${file.size}-${file.lastModified}-${crypto.randomUUID()}`,
+      file,
+      relativeKey: fileRelativeKey(file),
+      status: 'queued' as const,
+      progress: 0,
+    }))
+}
+
+function fileLabelFromKey(key: string): string {
+  const name = key.split('/').pop() || key
+  return name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || name
+}
+
+type PreviewState = {
+  key: string
+  url: string
+  kind: Exclude<MediaKind, null>
+  label: string
+}
+
+export function AdminPanel() {
+  const [usernameInput, setUsernameInput] = useState('')
+  const [passwordInput, setPasswordInput] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [loggingIn, setLoggingIn] = useState(false)
+  const [sessionToken, setSessionToken] = useState(() => getStoredSessionToken())
+  const [authError, setAuthError] = useState('')
+  const [health, setHealth] = useState<HealthResponse | null>(null)
+  const [healthError, setHealthError] = useState('')
+  const [prefix, setPrefix] = useState('')
+  const [listPrefix, setListPrefix] = useState('')
+  const [items, setItems] = useState<UploadItem[]>([])
+  const [objects, setObjects] = useState<ListedObject[]>([])
+  const [prefixes, setPrefixes] = useState<string[]>([])
+  const [objectsPage, setObjectsPage] = useState(0)
+  const [listError, setListError] = useState('')
+  const [listing, setListing] = useState(false)
+  const [deletingKey, setDeletingKey] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<ListedObject | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [uploadError, setUploadError] = useState('')
+  const [uploadComplete, setUploadComplete] = useState(false)
+  const [preview, setPreview] = useState<PreviewState | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const fileInputId = useId()
+  const folderInputId = useId()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const folderInputRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const uploadTriggerRef = useRef<HTMLButtonElement>(null)
+  const previewDialogRef = useRef<HTMLDivElement>(null)
+  const previewCloseRef = useRef<HTMLButtonElement>(null)
+  const previewTriggerRef = useRef<HTMLElement | null>(null)
+  const deleteDialogRef = useRef<HTMLDivElement>(null)
+  const deleteCancelRef = useRef<HTMLButtonElement>(null)
+  const deleteTriggerRef = useRef<HTMLElement | null>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchHealth()
+      .then((data) => {
+        if (!cancelled) {
+          setHealth(data)
+          setHealthError('')
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setHealthError(
+            error instanceof Error
+              ? error.message
+              : 'Could not reach the Haven API. Run npm run dev (UI + API).',
+          )
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const needsConfig =
+    Boolean(health && !health.r2Configured) ||
+    Boolean(healthError.includes('reach'))
+
+  function mergeFiles(nextFiles: FileList | File[]) {
+    const nextItems = createUploadItems(nextFiles)
+    if (nextItems.length === 0) {
+      setUploadError('No image or video files found in that selection.')
+      return
+    }
+    setUploadError('')
+    setUploadComplete(false)
+    setItems((prev) => {
+      const seen = new Set(prev.map((item) => item.relativeKey + item.file.size))
+      const unique = nextItems.filter(
+        (item) => !seen.has(item.relativeKey + item.file.size),
+      )
+      return [...prev, ...unique]
+    })
+  }
+
+  function openUploadModal() {
+    setUploadError('')
+    setUploadComplete(false)
+    setDragging(false)
+    // Prefill upload key prefix from the folder currently being browsed.
+    setPrefix(listPrefix.replace(/\/+$/, ''))
+    previousFocusRef.current =
+      (document.activeElement as HTMLElement | null) || uploadTriggerRef.current
+    setUploadOpen(true)
+  }
+
+  function enterFolder(nextPrefix: string) {
+    const normalized = normalizeBrowsePrefix(nextPrefix)
+    setListPrefix(normalized)
+    setObjectsPage(0)
+    void refreshObjects(sessionToken, normalized)
+  }
+
+  function goToParentFolder() {
+    enterFolder(parentBrowsePrefix(listPrefix))
+  }
+
+  function closeUploadModal() {
+    if (uploading) return
+    setUploadOpen(false)
+    setDragging(false)
+    setUploadError('')
+    setUploadComplete(false)
+    setItems([])
+    const restore = previousFocusRef.current || uploadTriggerRef.current
+    window.setTimeout(() => restore?.focus(), 0)
+  }
+
+  function onDialogKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      if (!uploading) closeUploadModal()
+      return
+    }
+
+    if (event.key !== 'Tab' || !dialogRef.current) return
+
+    const focusable = Array.from(
+      dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+    ).filter((node) => !node.hasAttribute('disabled') && node.tabIndex !== -1)
+
+    if (focusable.length === 0) {
+      event.preventDefault()
+      return
+    }
+
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const active = document.activeElement as HTMLElement | null
+
+    if (event.shiftKey && active === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
+  function onBackdropClick(event: ReactMouseEvent<HTMLDivElement>) {
+    if (event.target === event.currentTarget && !uploading) {
+      closeUploadModal()
+    }
+  }
+
+  async function onLogin(event: FormEvent) {
+    event.preventDefault()
+    const username = usernameInput.trim()
+    const password = passwordInput
+    if (!username || !password) {
+      setAuthError('Enter the admin username and password from your .env.')
+      return
+    }
+
+    setLoggingIn(true)
+    setAuthError('')
+    try {
+      const { token } = await loginAdmin(username, password)
+      setStoredSessionToken(token)
+      setSessionToken(token)
+      setUsernameInput('')
+      setPasswordInput('')
+    } catch (error) {
+      setAuthError(
+        error instanceof Error ? error.message : 'Sign-in failed',
+      )
+    } finally {
+      setLoggingIn(false)
+    }
+  }
+
+  function onLogout() {
+    abortRef.current?.abort()
+    const current = sessionToken
+    clearStoredSessionToken()
+    setSessionToken('')
+    setObjects([])
+    setListError('')
+    setUploadOpen(false)
+    setPreview(null)
+    setDeleteTarget(null)
+    setDeletingKey('')
+    setDeleteError('')
+    setItems([])
+    setUploadError('')
+    setUploadComplete(false)
+    setDragging(false)
+    if (current) void logoutAdmin(current)
+  }
+
+  function openPreview(object: ListedObject, trigger?: HTMLElement | null) {
+    const kind = mediaKindForKey(object.key)
+    if (!kind) return
+    previewTriggerRef.current =
+      trigger || (document.activeElement as HTMLElement | null)
+    setPreview({
+      key: object.key,
+      url: previewUrlForObject(object, health?.publicUrlBase),
+      kind,
+      label: fileLabelFromKey(object.key),
+    })
+  }
+
+  function closePreview() {
+    setPreview(null)
+    const restore = previewTriggerRef.current
+    previewTriggerRef.current = null
+    window.setTimeout(() => restore?.focus(), 0)
+  }
+
+  async function refreshObjects(
+    activeToken = sessionToken,
+    prefixValue = listPrefix,
+  ) {
+    if (!activeToken) return
+    setListing(true)
+    setListError('')
+    try {
+      const result = await listBucketObjects(activeToken, {
+        prefix: normalizeBrowsePrefix(prefixValue),
+      })
+      setPrefixes(result.prefixes)
+      setObjects(result.objects)
+      setListPrefix(normalizeBrowsePrefix(result.prefix || prefixValue))
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to list objects'
+      setListError(message)
+      if (message.toLowerCase().includes('unauthorized')) {
+        onLogout()
+        setAuthError('Session expired. Sign in again.')
+      }
+    } finally {
+      setListing(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!sessionToken || needsConfig) return
+    let cancelled = false
+    setListing(true)
+    setListError('')
+    listBucketObjects(sessionToken, { prefix: '' })
+      .then((result) => {
+        if (cancelled) return
+        setPrefixes(result.prefixes)
+        setObjects(result.objects)
+        setListPrefix('')
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        const message =
+          error instanceof Error ? error.message : 'Failed to list objects'
+        setListError(message)
+        if (message.toLowerCase().includes('unauthorized')) {
+          clearStoredSessionToken()
+          setSessionToken('')
+          setAuthError('Session expired. Sign in again.')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setListing(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [sessionToken, needsConfig])
+
+  // Keep page in range after upload/delete/refresh shrinks the list.
+  useEffect(() => {
+    const totalItems = prefixes.length + objects.length
+    const totalPages = Math.max(1, Math.ceil(totalItems / OBJECTS_PAGE_SIZE))
+    setObjectsPage((page) => Math.min(page, totalPages - 1))
+  }, [prefixes.length, objects.length])
+
+  async function startUploads() {
+    if (!sessionToken || items.length === 0 || uploading) return
+    const queued = items.filter(
+      (item) => item.status === 'queued' || item.status === 'error',
+    )
+    if (queued.length === 0) return
+
+    const controller = new AbortController()
+    abortRef.current = controller
+    setUploading(true)
+    setUploadComplete(false)
+    setUploadError('')
+    let allSucceeded = true
+
+    for (const item of queued) {
+      if (controller.signal.aborted) {
+        allSucceeded = false
+        break
+      }
+
+      setItems((prev) =>
+        prev.map((row) =>
+          row.id === item.id
+            ? {
+                ...row,
+                status: 'uploading',
+                progress: 0,
+                error: undefined,
+              }
+            : row,
+        ),
+      )
+
+      try {
+        const result = await uploadFileToR2({
+          token: sessionToken,
+          file: item.file,
+          relativeKey: item.relativeKey,
+          prefix,
+          signal: controller.signal,
+          onProgress: (event) => {
+            setItems((prev) =>
+              prev.map((row) =>
+                row.id === item.id
+                  ? { ...row, progress: event.percent }
+                  : row,
+              ),
+            )
+          },
+        })
+
+        setItems((prev) =>
+          prev.map((row) =>
+            row.id === item.id
+              ? {
+                  ...row,
+                  status: 'done',
+                  progress: 100,
+                  remoteKey: result.key,
+                }
+              : row,
+          ),
+        )
+      } catch (error) {
+        allSucceeded = false
+        const aborted =
+          error instanceof DOMException && error.name === 'AbortError'
+        setItems((prev) =>
+          prev.map((row) =>
+            row.id === item.id
+              ? {
+                  ...row,
+                  status: aborted ? 'cancelled' : 'error',
+                  error: aborted
+                    ? 'Cancelled'
+                    : error instanceof Error
+                      ? error.message
+                      : 'Upload failed',
+                }
+              : row,
+          ),
+        )
+        if (aborted) break
+      }
+    }
+
+    abortRef.current = null
+    setUploading(false)
+    await refreshObjects()
+    if (allSucceeded) {
+      setUploadComplete(true)
+    }
+  }
+
+  useEffect(() => {
+    if (!uploadOpen) return
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.setTimeout(() => closeButtonRef.current?.focus(), 0)
+
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
+  }, [uploadOpen])
+
+  useEffect(() => {
+    if (!preview) return
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.setTimeout(() => previewCloseRef.current?.focus(), 0)
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closePreview()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [preview])
+
+  useEffect(() => {
+    if (!deleteTarget) return
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.setTimeout(() => deleteCancelRef.current?.focus(), 0)
+
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
+  }, [deleteTarget])
+
+  function cancelUploads() {
+    abortRef.current?.abort()
+  }
+
+  function clearFinished() {
+    setItems((prev) =>
+      prev.filter(
+        (item) =>
+          item.status !== 'done' &&
+          item.status !== 'cancelled' &&
+          item.status !== 'error',
+      ),
+    )
+  }
+
+  function clearQueue() {
+    if (uploading) return
+    setItems([])
+  }
+
+  function openDeleteModal(object: ListedObject, trigger?: HTMLElement | null) {
+    if (deletingKey) return
+    setDeleteError('')
+    deleteTriggerRef.current =
+      trigger || (document.activeElement as HTMLElement | null)
+    setDeleteTarget(object)
+  }
+
+  function closeDeleteModal() {
+    if (deletingKey) return
+    setDeleteTarget(null)
+    setDeleteError('')
+    const restore = deleteTriggerRef.current
+    deleteTriggerRef.current = null
+    window.setTimeout(() => restore?.focus(), 0)
+  }
+
+  function onDeleteDialogKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      if (!deletingKey) closeDeleteModal()
+      return
+    }
+
+    if (event.key !== 'Tab' || !deleteDialogRef.current) return
+
+    const focusable = Array.from(
+      deleteDialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+    ).filter((node) => !node.hasAttribute('disabled') && node.tabIndex !== -1)
+
+    if (focusable.length === 0) {
+      event.preventDefault()
+      return
+    }
+
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const active = document.activeElement as HTMLElement | null
+
+    if (event.shiftKey && active === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
+  function onDeleteBackdropClick(event: ReactMouseEvent<HTMLDivElement>) {
+    if (event.target === event.currentTarget && !deletingKey) {
+      closeDeleteModal()
+    }
+  }
+
+  async function confirmDeleteObject() {
+    if (!sessionToken || !deleteTarget || deletingKey) return
+
+    const object = deleteTarget
+    setDeletingKey(object.key)
+    setDeleteError('')
+    try {
+      await deleteBucketObject(sessionToken, object.key)
+      setObjects((prev) => prev.filter((item) => item.key !== object.key))
+      setDeleteTarget(null)
+      deleteTriggerRef.current = null
+      await refreshObjects()
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to delete object'
+      setDeleteError(message)
+      if (message.toLowerCase().includes('unauthorized')) {
+        onLogout()
+        setAuthError('Session expired. Sign in again.')
+      }
+    } finally {
+      setDeletingKey('')
+    }
+  }
+
+  if (!sessionToken) {
+    return (
+      <div className="admin">
+        <div className="app__atmosphere" aria-hidden="true" />
+        <div className="admin__shell admin__shell--narrow">
+          <header className="admin__top">
+            <div>
+              <p className="admin__eyebrow">Haven · Admin</p>
+              <h1 className="admin__title">Sign in</h1>
+              <p className="admin__lede">
+                Use <code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>{' '}
+                from your local <code>.env</code>. The API returns a short-lived
+                session token; the password is not sent on later requests.
+              </p>
+            </div>
+            <a className="admin__link" href="/">
+              ← Albums
+            </a>
+          </header>
+
+          {health &&
+            (!health.r2Configured || health.adminConfigured === false) && (
+            <div className="admin__banner" role="status">
+              <strong>Configure credentials first.</strong>
+              <p>
+                Missing env vars: {health.missing.join(', ') || 'unknown'}. Copy{' '}
+                <code>.env.example</code> → <code>.env</code>, add R2 API keys
+                plus admin username/password, then restart{' '}
+                <code>npm run dev</code>.
+              </p>
+            </div>
+          )}
+
+          {healthError && (
+            <div className="admin__banner admin__banner--warn" role="alert">
+              {healthError}
+            </div>
+          )}
+
+          <form className="admin__login" onSubmit={(event) => void onLogin(event)}>
+            <label className="admin__label" htmlFor="admin-username">
+              Username
+            </label>
+            <input
+              id="admin-username"
+              className="admin__input"
+              type="text"
+              autoComplete="username"
+              value={usernameInput}
+              onChange={(event) => setUsernameInput(event.target.value)}
+              placeholder="admin"
+              disabled={loggingIn}
+            />
+            <label className="admin__label" htmlFor="admin-password">
+              Password
+            </label>
+            <div className="admin__password-field">
+              <input
+                id="admin-password"
+                className="admin__input admin__input--password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={passwordInput}
+                onChange={(event) => setPasswordInput(event.target.value)}
+                placeholder="ADMIN_PASSWORD"
+                disabled={loggingIn}
+              />
+              <button
+                type="button"
+                className="admin__password-toggle"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                disabled={loggingIn}
+              >
+                {showPassword ? 'Hide' : 'View'}
+              </button>
+            </div>
+            {authError && <p className="admin__error">{authError}</p>}
+            <button
+              className="admin__btn admin__btn--primary"
+              type="submit"
+              disabled={loggingIn}
+            >
+              {loggingIn ? 'Signing in…' : 'Sign in'}
+            </button>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+  const browseRows: BrowseRow[] = [
+    ...prefixes.map((folderPrefix) => ({
+      kind: 'folder' as const,
+      prefix: folderPrefix,
+      name: folderNameFromPrefix(folderPrefix, listPrefix),
+    })),
+    ...objects.map((object) => ({
+      kind: 'file' as const,
+      object,
+    })),
+  ]
+  const crumbSegments = breadcrumbSegments(listPrefix)
+  const objectsTotalPages = Math.max(
+    1,
+    Math.ceil(browseRows.length / OBJECTS_PAGE_SIZE),
+  )
+  const objectsSafePage = Math.min(objectsPage, objectsTotalPages - 1)
+  const objectsPageStart =
+    browseRows.length === 0 ? 0 : objectsSafePage * OBJECTS_PAGE_SIZE
+  const objectsPageEnd = Math.min(
+    objectsPageStart + OBJECTS_PAGE_SIZE,
+    browseRows.length,
+  )
+  const pageRows = browseRows.slice(objectsPageStart, objectsPageEnd)
+  const objectsPageIndexes = visiblePageIndexes(
+    objectsSafePage,
+    objectsTotalPages,
+  )
+
+  return (
+    <div className="admin">
+      <div className="app__atmosphere" aria-hidden="true" />
+      <div className="admin__shell">
+        <header className="admin__top">
+          <div>
+            <p className="admin__eyebrow">Haven · Admin</p>
+            <h1 className="admin__title">Media library</h1>
+            <p className="admin__lede">
+              Browse the <code>{health?.bucket || 'haven'}</code> bucket — upload
+              media or delete from the list.
+            </p>
+          </div>
+          <div className="admin__top-actions">
+            <button
+              ref={uploadTriggerRef}
+              type="button"
+              className="admin__btn admin__btn--primary"
+              onClick={openUploadModal}
+              disabled={Boolean(health && !health.r2Configured)}
+            >
+              Upload media
+            </button>
+            <a className="admin__link" href="/">
+              ← Albums
+            </a>
+            <button
+              type="button"
+              className="admin__btn admin__btn--ghost"
+              onClick={onLogout}
+            >
+              Sign out
+            </button>
+          </div>
+        </header>
+
+        {health && !health.r2Configured && (
+          <div className="admin__banner" role="status">
+            <strong>Configure credentials to upload.</strong>
+            <p>
+              Missing: {health.missing.join(', ')}. Add them to{' '}
+              <code>.env</code> and restart the API. See README for creating an
+              R2 API token.
+            </p>
+          </div>
+        )}
+
+        {healthError && (
+          <div className="admin__banner admin__banner--warn" role="alert">
+            {healthError}
+          </div>
+        )}
+
+        {authError && (
+          <div className="admin__banner admin__banner--warn" role="alert">
+            {authError}
+          </div>
+        )}
+
+        <section className="admin__panel" aria-labelledby="objects-heading">
+          <div className="admin__panel-head">
+            <h2 id="objects-heading">Bucket objects</h2>
+            <div className="admin__list-controls">
+              <button
+                type="button"
+                className="admin__btn"
+                onClick={() => void refreshObjects()}
+                disabled={listing || Boolean(health && !health.r2Configured)}
+              >
+                {listing ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
+          </div>
+
+          <nav className="admin__breadcrumbs" aria-label="Bucket path">
+            <button
+              type="button"
+              className="admin__crumb"
+              onClick={() => enterFolder('')}
+              disabled={!listPrefix || listing}
+              aria-current={!listPrefix ? 'location' : undefined}
+            >
+              Root
+            </button>
+            {crumbSegments.map((segment) => (
+              <span key={segment.prefix} className="admin__crumb-group">
+                <span className="admin__crumb-sep" aria-hidden="true">
+                  /
+                </span>
+                <button
+                  type="button"
+                  className="admin__crumb"
+                  onClick={() => enterFolder(segment.prefix)}
+                  disabled={listing || segment.prefix === listPrefix}
+                  aria-current={
+                    segment.prefix === listPrefix ? 'location' : undefined
+                  }
+                >
+                  {segment.label}
+                </button>
+              </span>
+            ))}
+            {listPrefix ? (
+              <button
+                type="button"
+                className="admin__btn admin__btn--compact admin__btn--up"
+                onClick={goToParentFolder}
+                disabled={listing}
+              >
+                Up
+              </button>
+            ) : null}
+          </nav>
+
+          {listError && (
+            <div className="admin__banner admin__banner--warn" role="alert">
+              {listError}
+            </div>
+          )}
+
+          {deleteError && (
+            <div className="admin__banner admin__banner--warn" role="alert">
+              {deleteError}
+            </div>
+          )}
+
+          {browseRows.length === 0 && !listError ? (
+            <p className="admin__empty">
+              {listPrefix
+                ? 'This folder is empty.'
+                : 'No folders or objects at the root yet.'}
+            </p>
+          ) : (
+            <div className="admin__table-wrap">
+              <table className="admin__table">
+                <thead>
+                  <tr>
+                    <th scope="col" className="admin__th-preview">
+                      Preview
+                    </th>
+                    <th scope="col" className="admin__th-key">
+                      Name
+                    </th>
+                    <th scope="col" className="admin__th-size">
+                      Size
+                    </th>
+                    <th scope="col" className="admin__th-modified">
+                      Modified
+                    </th>
+                    <th scope="col" className="admin__th-actions">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageRows.map((row) => {
+                    if (row.kind === 'folder') {
+                      return (
+                        <tr key={`folder:${row.prefix}`} className="admin__row--folder">
+                          <td className="admin__td-preview">
+                            <button
+                              type="button"
+                              className="admin__thumb-btn"
+                              onClick={() => enterFolder(row.prefix)}
+                              aria-label={`Open folder ${row.name}`}
+                            >
+                              <span className="admin__thumb admin__thumb--folder">
+                                Folder
+                              </span>
+                            </button>
+                          </td>
+                          <td className="admin__td-key">
+                            <button
+                              type="button"
+                              className="admin__folder-link"
+                              onClick={() => enterFolder(row.prefix)}
+                              title={row.prefix}
+                            >
+                              {row.name}/
+                            </button>
+                          </td>
+                          <td className="admin__td-size">—</td>
+                          <td className="admin__td-modified">—</td>
+                          <td className="admin__table-actions">
+                            <div className="admin__table-actions-inner">
+                              <button
+                                type="button"
+                                className="admin__btn admin__btn--compact"
+                                onClick={() => enterFolder(row.prefix)}
+                              >
+                                Open
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    }
+
+                    const object = row.object
+                    const kind = mediaKindForKey(object.key)
+                    const url = previewUrlForObject(
+                      object,
+                      health?.publicUrlBase,
+                    )
+                    const displayName =
+                      object.key.slice(listPrefix.length) || object.key
+                    return (
+                      <tr key={object.key}>
+                        <td className="admin__td-preview">
+                          {kind === 'image' ? (
+                            <button
+                              type="button"
+                              className="admin__thumb-btn"
+                              onClick={(event) =>
+                                openPreview(object, event.currentTarget)
+                              }
+                              aria-label={`View ${object.key}`}
+                            >
+                              <img
+                                className="admin__thumb"
+                                src={url}
+                                alt=""
+                                loading="lazy"
+                              />
+                            </button>
+                          ) : kind === 'video' ? (
+                            <button
+                              type="button"
+                              className="admin__thumb-btn admin__thumb-btn--video"
+                              onClick={(event) =>
+                                openPreview(object, event.currentTarget)
+                              }
+                              aria-label={`View ${object.key}`}
+                            >
+                              <span className="admin__thumb admin__thumb--video">
+                                <video
+                                  className="admin__thumb-video"
+                                  src={`${url}#t=0.1`}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  aria-hidden="true"
+                                />
+                                <span className="admin__thumb-play" aria-hidden="true">
+                                  ▶
+                                </span>
+                                <span className="admin__thumb-label">Video</span>
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="admin__thumb admin__thumb--file">
+                              File
+                            </span>
+                          )}
+                        </td>
+                        <td className="admin__td-key">
+                          <code title={object.key}>{displayName}</code>
+                        </td>
+                        <td className="admin__td-size">{formatBytes(object.size)}</td>
+                        <td className="admin__td-modified">
+                          {object.lastModified
+                            ? new Date(object.lastModified).toLocaleString()
+                            : '—'}
+                        </td>
+                        <td className="admin__table-actions">
+                          <div className="admin__table-actions-inner">
+                            {kind && (
+                              <button
+                                type="button"
+                                className="admin__btn admin__btn--icon"
+                                onClick={(event) =>
+                                  openPreview(object, event.currentTarget)
+                                }
+                                aria-label={`View ${object.key}`}
+                                title="View"
+                              >
+                                <svg
+                                  className="admin__btn-icon"
+                                  viewBox="0 0 24 24"
+                                  width="18"
+                                  height="18"
+                                  aria-hidden="true"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                                  <circle cx="12" cy="12" r="3" />
+                                </svg>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="admin__btn admin__btn--danger admin__btn--icon"
+                              onClick={(event) =>
+                                openDeleteModal(object, event.currentTarget)
+                              }
+                              disabled={
+                                Boolean(deletingKey) ||
+                                Boolean(health && !health.r2Configured)
+                              }
+                              aria-label={
+                                deletingKey === object.key
+                                  ? `Deleting ${object.key}`
+                                  : `Delete ${object.key}`
+                              }
+                              aria-busy={deletingKey === object.key}
+                              title={
+                                deletingKey === object.key
+                                  ? 'Deleting…'
+                                  : 'Delete'
+                              }
+                            >
+                              <svg
+                                className="admin__btn-icon"
+                                viewBox="0 0 24 24"
+                                width="18"
+                                height="18"
+                                aria-hidden="true"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M3 6h18" />
+                                <path d="M8 6V4h8v2" />
+                                <path d="M19 6l-1 14H6L5 6" />
+                                <path d="M10 11v6M14 11v6" />
+                              </svg>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {browseRows.length > 0 && (
+            <div
+              className="admin__pagination"
+              role="navigation"
+              aria-label="Bucket objects pagination"
+            >
+              <p className="admin__pagination-status">
+                {objectsPageStart + 1}–{objectsPageEnd} of {browseRows.length}
+                <span className="admin__pagination-page">
+                  {' '}
+                  · Page {objectsSafePage + 1} of {objectsTotalPages}
+                </span>
+              </p>
+              <div className="admin__pagination-actions">
+                <button
+                  type="button"
+                  className="admin__btn admin__btn--compact"
+                  onClick={() =>
+                    setObjectsPage((page) => Math.max(0, page - 1))
+                  }
+                  disabled={objectsSafePage <= 0}
+                >
+                  Previous
+                </button>
+                <div
+                  className="admin__pagination-pages"
+                  role="group"
+                  aria-label="Page numbers"
+                >
+                  {objectsPageIndexes.map((pageIndex) => {
+                    const isCurrent = pageIndex === objectsSafePage
+                    return (
+                      <button
+                        key={pageIndex}
+                        type="button"
+                        className={
+                          isCurrent
+                            ? 'admin__btn admin__btn--compact admin__pagination-num admin__pagination-num--current'
+                            : 'admin__btn admin__btn--compact admin__pagination-num'
+                        }
+                        aria-label={`Page ${pageIndex + 1}`}
+                        aria-current={isCurrent ? 'page' : undefined}
+                        onClick={() => setObjectsPage(pageIndex)}
+                      >
+                        {pageIndex + 1}
+                      </button>
+                    )
+                  })}
+                </div>
+                <button
+                  type="button"
+                  className="admin__btn admin__btn--compact"
+                  onClick={() =>
+                    setObjectsPage((page) =>
+                      Math.min(objectsTotalPages - 1, page + 1),
+                    )
+                  }
+                  disabled={objectsSafePage >= objectsTotalPages - 1}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {preview && (
+        <div
+          className="admin__modal-backdrop admin__modal-backdrop--preview"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closePreview()
+          }}
+          role="presentation"
+        >
+          <div
+            ref={previewDialogRef}
+            className="admin__modal admin__modal--preview"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="preview-dialog-title"
+          >
+            <div className="admin__modal-head">
+              <div>
+                <p className="admin__eyebrow">
+                  {preview.kind === 'video' ? 'Video' : 'Image'}
+                </p>
+                <h2 id="preview-dialog-title" className="admin__modal-title">
+                  {preview.label}
+                </h2>
+                <p className="admin__modal-copy">
+                  <code>{preview.key}</code>
+                </p>
+              </div>
+              <button
+                ref={previewCloseRef}
+                type="button"
+                className="admin__btn admin__btn--ghost admin__modal-close"
+                onClick={closePreview}
+                aria-label="Close preview"
+              >
+                Close
+              </button>
+            </div>
+            <div className="admin__preview-stage">
+              {preview.kind === 'video' ? (
+                <video
+                  key={preview.key}
+                  className="admin__preview-media"
+                  src={preview.url}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  autoPlay
+                >
+                  Your browser does not support video playback.
+                </video>
+              ) : (
+                <img
+                  className="admin__preview-media"
+                  src={preview.url}
+                  alt={preview.label}
+                />
+              )}
+            </div>
+            <div className="admin__modal-footer">
+              <a
+                className="admin__btn"
+                href={preview.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open in new tab
+              </a>
+              <button
+                type="button"
+                className="admin__btn admin__btn--primary"
+                onClick={closePreview}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          className="admin__modal-backdrop admin__modal-backdrop--confirm"
+          onClick={onDeleteBackdropClick}
+          role="presentation"
+        >
+          <div
+            ref={deleteDialogRef}
+            className="admin__modal admin__modal--confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-dialog-title"
+            aria-describedby="delete-dialog-desc"
+            onKeyDown={onDeleteDialogKeyDown}
+          >
+            <div className="admin__modal-head">
+              <div>
+                <p className="admin__eyebrow">Delete object</p>
+                <h2 id="delete-dialog-title" className="admin__modal-title">
+                  Confirm delete
+                </h2>
+                <p id="delete-dialog-desc" className="admin__modal-copy">
+                  Delete <code>{deleteTarget.key}</code> from the bucket? This
+                  cannot be undone.
+                </p>
+              </div>
+            </div>
+            {deleteError && (
+              <p className="admin__error" role="alert">
+                {deleteError}
+              </p>
+            )}
+            <div className="admin__modal-footer">
+              <button
+                ref={deleteCancelRef}
+                type="button"
+                className="admin__btn admin__btn--ghost"
+                onClick={closeDeleteModal}
+                disabled={Boolean(deletingKey)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="admin__btn admin__btn--danger"
+                onClick={() => void confirmDeleteObject()}
+                disabled={Boolean(deletingKey)}
+                aria-busy={Boolean(deletingKey)}
+              >
+                {deletingKey ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {uploadOpen && (
+        <div
+          className="admin__modal-backdrop"
+          onClick={onBackdropClick}
+          role="presentation"
+        >
+          <div
+            ref={dialogRef}
+            className="admin__modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="upload-dialog-title"
+            onKeyDown={onDialogKeyDown}
+          >
+            <div className="admin__modal-head">
+              <div>
+                <p className="admin__eyebrow">Upload</p>
+                <h2 id="upload-dialog-title" className="admin__modal-title">
+                  Upload media
+                </h2>
+                <p className="admin__modal-copy">
+                  Drop images and videos, or pick files/folders. Relative paths
+                  become object keys.
+                </p>
+              </div>
+              <button
+                ref={closeButtonRef}
+                type="button"
+                className="admin__btn admin__btn--ghost admin__modal-close"
+                onClick={closeUploadModal}
+                disabled={uploading}
+                aria-label="Close upload dialog"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="admin__modal-body">
+              {uploadComplete && (
+                <div className="admin__banner" role="status">
+                  <strong>Upload complete.</strong>
+                  <p>All selected files were uploaded. The object list was refreshed.</p>
+                </div>
+              )}
+
+              <label className="admin__field">
+                <span>Key prefix / album folder</span>
+                <input
+                  className="admin__input"
+                  value={prefix}
+                  onChange={(event) => setPrefix(event.target.value)}
+                  placeholder="e.g. albums/japan-2024"
+                  disabled={uploading}
+                />
+              </label>
+
+              <div
+                className={`admin__drop${dragging ? ' is-dragging' : ''}`}
+                onDragEnter={(event) => {
+                  event.preventDefault()
+                  setDragging(true)
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault()
+                  setDragging(true)
+                }}
+                onDragLeave={(event) => {
+                  event.preventDefault()
+                  setDragging(false)
+                }}
+                onDrop={(event) => {
+                  event.preventDefault()
+                  setDragging(false)
+                  if (event.dataTransfer.files?.length) {
+                    mergeFiles(event.dataTransfer.files)
+                  }
+                }}
+              >
+                <p className="admin__drop-title">Drag & drop media here</p>
+                <p className="admin__drop-copy">
+                  Images and videos only. Folder uploads preserve nested paths.
+                </p>
+                <div className="admin__drop-actions">
+                  <button
+                    type="button"
+                    className="admin__btn admin__btn--primary"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={
+                      uploading || Boolean(health && !health.r2Configured)
+                    }
+                  >
+                    Choose files
+                  </button>
+                  <button
+                    type="button"
+                    className="admin__btn"
+                    onClick={() => folderInputRef.current?.click()}
+                    disabled={
+                      uploading || Boolean(health && !health.r2Configured)
+                    }
+                  >
+                    Choose folder
+                  </button>
+                </div>
+                <input
+                  id={fileInputId}
+                  ref={fileInputRef}
+                  className="admin__hidden"
+                  type="file"
+                  accept="image/*,video/*"
+                  multiple
+                  onChange={(event) => {
+                    if (event.target.files) mergeFiles(event.target.files)
+                    event.target.value = ''
+                  }}
+                />
+                <input
+                  id={folderInputId}
+                  ref={(node) => {
+                    folderInputRef.current = node
+                    if (node) {
+                      node.setAttribute('webkitdirectory', '')
+                      node.setAttribute('directory', '')
+                    }
+                  }}
+                  className="admin__hidden"
+                  type="file"
+                  multiple
+                  onChange={(event) => {
+                    if (event.target.files) mergeFiles(event.target.files)
+                    event.target.value = ''
+                  }}
+                />
+              </div>
+
+              {uploadError && <p className="admin__error">{uploadError}</p>}
+
+              {items.length > 0 && (
+                <div className="admin__queue">
+                  <div className="admin__queue-toolbar">
+                    <p>
+                      {items.length} file{items.length === 1 ? '' : 's'} queued
+                    </p>
+                    <div className="admin__queue-actions">
+                      {!uploading ? (
+                        <button
+                          type="button"
+                          className="admin__btn admin__btn--primary"
+                          onClick={() => void startUploads()}
+                          disabled={Boolean(health && !health.r2Configured)}
+                        >
+                          Upload all
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="admin__btn admin__btn--danger"
+                          onClick={cancelUploads}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="admin__btn admin__btn--ghost"
+                        onClick={clearFinished}
+                        disabled={uploading}
+                      >
+                        Clear finished
+                      </button>
+                      <button
+                        type="button"
+                        className="admin__btn admin__btn--ghost"
+                        onClick={clearQueue}
+                        disabled={uploading}
+                      >
+                        Clear queue
+                      </button>
+                    </div>
+                  </div>
+
+                  <ul className="admin__file-list">
+                    {items.map((item) => (
+                      <li key={item.id} className="admin__file">
+                        <div className="admin__file-meta">
+                          <span className="admin__file-name">
+                            {item.relativeKey}
+                          </span>
+                          <span className="admin__file-size">
+                            {formatBytes(item.file.size)} ·{' '}
+                            {item.file.type || 'unknown'}
+                          </span>
+                        </div>
+                        <div className="admin__file-status">
+                          <span
+                            className={`admin__pill admin__pill--${item.status}`}
+                          >
+                            {item.status}
+                          </span>
+                          {(item.status === 'uploading' ||
+                            item.status === 'done') && (
+                            <div
+                              className="admin__progress"
+                              role="progressbar"
+                              aria-valuenow={item.progress}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                            >
+                              <span style={{ width: `${item.progress}%` }} />
+                            </div>
+                          )}
+                          {item.error && (
+                            <span className="admin__file-error">
+                              {item.error}
+                            </span>
+                          )}
+                          {item.remoteKey && (
+                            <span className="admin__file-key">
+                              {item.remoteKey}
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

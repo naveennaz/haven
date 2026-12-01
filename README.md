@@ -1,0 +1,157 @@
+# Haven — Media Albums
+
+A polished photo & video album browser backed by Cloudflare R2, plus a local admin panel for uploads.
+
+## Stack
+
+- [Vite](https://vite.dev/) + [React](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/)
+- Small Express API (`server/`) that talks to R2 with the AWS S3 SDK
+- Public gallery reads album/media listings from R2 (no login); admin uploads stay authenticated
+
+## Setup
+
+```bash
+npm install
+cp .env.example .env
+```
+
+Edit `.env` with your R2 keys and admin username/password (see below). Never commit `.env`.
+
+## Environment variables
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `R2_ACCOUNT_ID` | Recommended | Cloudflare account ID (documentation / convenience) |
+| `R2_ACCESS_KEY_ID` | Yes (for uploads / gallery) | R2 API token access key ID |
+| `R2_SECRET_ACCESS_KEY` | Yes (for uploads / gallery) | R2 API token secret access key |
+| `R2_BUCKET` | Yes | Bucket name (default / example: `haven`) |
+| `R2_ENDPOINT` | Yes | S3 API endpoint, e.g. `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` |
+| `R2_PUBLIC_URL_BASE` | No | Optional public base for object links (`https://…r2.dev` or custom domain). If unset, the API proxies media via `GET /api/media/*` |
+| `ADMIN_USERNAME` | Yes | Username for `/admin` login |
+| `ADMIN_PASSWORD` | Yes | Password for `/admin` login |
+| `PORT` | No | API port (default `8787`; Vite proxies `/api` here in dev) |
+
+Secrets stay on the API server only. The React app never embeds R2 keys or the admin password in builds.
+
+## Object → album convention
+
+Admin uploads use an optional **key prefix / album folder**. The public gallery groups media by that prefix:
+
+| Object key | Album id | Album title |
+| --- | --- | --- |
+| `albums/japan-2024/tokyo.jpg` | `albums/japan-2024` | Japan 2024 |
+| `albums/japan-2024/day2/clip.mp4` | `albums/japan-2024` | Japan 2024 |
+| `coastal-light/pier.jpg` | `coastal-light` | Coastal Light |
+| `loose-shot.jpg` (no folder) | `_ungrouped` | Ungrouped |
+
+Recommended layout (matches the admin placeholder):
+
+```text
+albums/{album-slug}/photo.jpg
+albums/{album-slug}/nested/video.mp4
+```
+
+- Title is inferred from the last folder segment (`japan-2024` → `Japan 2024`).
+- Photo/video counts come from object extensions (images: jpg/png/webp/…, videos: mp4/webm/mov/…).
+- Cover is the newest image in the album (by `LastModified`). Video-only albums use a UI placeholder until an image exists.
+- No sidecar JSON is required. Tags / location / long descriptions are empty for now.
+
+If the bucket has no media objects, the home page shows an **empty state** (not mock Picsum data).
+
+## Media URLs: public base vs proxy
+
+1. **`R2_PUBLIC_URL_BASE` set** — album JSON uses absolute public URLs (`{base}/{key}`). Enable a public bucket / custom domain in Cloudflare.
+2. **Unset (default / reliable)** — album JSON uses `/api/media/{key…}`. The API streams `GetObject` with the correct `Content-Type` and supports HTTP `Range` so video seeking works. R2 credentials never reach the browser.
+
+## Create an R2 API token
+
+1. Open [Cloudflare Dashboard](https://dash.cloudflare.com/) → **R2** → **Manage R2 API Tokens** (or Account API Tokens scoped to R2).
+2. Create a token with **Object Read & Write** (or broader) on the `haven` bucket.
+3. Copy the **Access Key ID** and **Secret Access Key** into `.env` as `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+4. Confirm `R2_ENDPOINT` matches the S3 API URL shown for your account.
+5. Set `ADMIN_USERNAME` (e.g. `admin`) and a strong `ADMIN_PASSWORD` for the local admin panel. If the password contains `#`, `$`, or spaces, wrap it in **single quotes** in `.env` (e.g. `ADMIN_PASSWORD='p@ss#word$1'`). An unquoted `#` is treated as a comment and silently truncates the value. Restart the API after changing `.env` (`tsx watch` does not reload env on its own).
+
+## Run
+
+One command runs the UI and API together:
+
+```bash
+npm run dev
+```
+
+- App: [http://localhost:5173](http://localhost:5173)
+- Admin: [http://localhost:5173/admin](http://localhost:5173/admin)
+- API: [http://localhost:8787](http://localhost:8787) (proxied as `/api` from Vite)
+
+Or run them separately:
+
+```bash
+npm run dev:web
+npm run dev:api
+```
+
+Production build (UI):
+
+```bash
+npm run build
+npm run preview
+```
+
+Keep `npm run start:api` (or `dev:api`) running alongside preview so the gallery and uploads can reach R2.
+
+## Upload via admin → see on home
+
+1. Fill `.env` (`ADMIN_USERNAME`, `ADMIN_PASSWORD`, R2 keys). Quote passwords that include `#`/`$`/spaces. Restart `npm run dev` so the API reloads env.
+2. Open `/admin` and sign in.
+3. Set **key prefix / album folder** to e.g. `albums/japan-2024`.
+4. Choose files or a folder, upload, then confirm keys in **Bucket objects**.
+5. Open the home page (`/`) — `GET /api/albums` lists the new album; open it to browse media in the lightbox.
+6. Refresh the home page after more uploads.
+
+If credentials are missing, admin shows a configure message instead of crashing. `GET /api/health` reports which env vars are still empty (no secrets are returned).
+
+## Public gallery API
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/albums` | None | List albums (summaries: title, cover, counts) |
+| `GET` | `/api/albums/*id` | None | Album detail + media items (`id` is the prefix, e.g. `albums/japan-2024`) |
+| `GET` | `/api/media/*key` | None | Stream object bytes from R2 (used when `R2_PUBLIC_URL_BASE` is empty) |
+
+Admin-only routes remain: `POST /api/login`, `POST /api/logout`, `GET /api/status`, `GET /api/objects`, `PUT /api/upload`.
+
+## Authentication flow (admin only)
+
+1. Browser posts `{ username, password }` to `POST /api/login`.
+2. API compares credentials with timing-safe equality against `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
+3. On success it returns an opaque **session token** (valid ~24h, held in API memory).
+4. The admin UI stores that token in `sessionStorage` and sends `Authorization: Bearer <session>` on later `/api/*` calls (list/upload). The password is not resent.
+5. `POST /api/logout` (authenticated) revokes the session; closing the tab clears `sessionStorage`.
+
+Sessions are in-memory only — restarting the API invalidates existing tokens. The public gallery never requires a session.
+
+## Architecture
+
+```
+Browser (/)         --GET /api/albums|albums/:id-->  Express API  --ListObjects-->  R2
+Browser (media)     --GET /api/media/*  (or public URL)---------->  Express / R2 public host
+Browser (/admin)    --POST /api/login --> session --> /api/upload|objects --> R2
+```
+
+- `PUT /api/upload?key=…&prefix=…` streams the file body to R2 with the browser `Content-Type`.
+- `GET /api/objects?prefix=…` lists objects for the admin table.
+- Auth after login: `Authorization: Bearer <session token>` from `POST /api/login`.
+
+## Features
+
+- R2-backed album cover grid with photo/video counts
+- Album detail with responsive masonry-style media grid
+- Lightbox viewer for images and playable videos (keyboard: ←/→, Esc)
+- Search across title, tags, location, and date (when present)
+- Tag filter chips (when albums have tags)
+- Loading / empty / error states for the public gallery
+- Admin R2 uploader (multi-file, folder, progress, listing)
+
+## Visual direction
+
+Midnight gallery atmosphere — Syne + Figtree typography, teal/gold accents over full-bleed photographic imagery. The admin surface reuses the same palette in a compact upload-focused layout.

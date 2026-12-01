@@ -1,0 +1,69 @@
+:root {
+  --ink: #07110f;
+  --ink-soft: #0d1c18;
+  --mist: #9eb8b0;
+  --foam: #e7f3ef;
+  --accent: #3ecfbb;
+  --accent-dim: rgba(62, 207, 187, 0.16);
+  --warm: #e4b86a;
+  --line: rgba(231, 243, 239, 0.1);
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  --radius: 14px;
+  --font-display: 'Syne', system-ui, sans-serif;
+  --font-body: 'Figtree', system-ui, sans-serif;
+  color-scheme: dark;
+  font-family: var(--font-body);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--foam);
+}
+
+/* Keep document scroll off while the admin shell fills the viewport. */
+body:has(.admin) {
+  overflow: hidden;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+img,
+video {
+  max-width: 100%;
+  display: block;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

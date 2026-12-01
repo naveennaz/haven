@@ -1,0 +1,347 @@
+const SESSION_STORAGE_KEY = 'haven_admin_session'
+
+export type HealthResponse = {
+  ok: boolean
+  r2Configured: boolean
+  adminConfigured: boolean
+  missing: string[]
+  bucket: string
+  endpoint: string
+  publicUrlBase: string | null
+}
+
+export type ListedObject = {
+  key: string
+  size: number
+  lastModified: string | null
+  publicUrl: string | null
+}
+
+export type MediaKind = 'image' | 'video' | null
+
+const IMAGE_EXT = new Set([
+  'jpg',
+  'jpeg',
+  'png',
+  'gif',
+  'webp',
+  'avif',
+  'bmp',
+  'tif',
+  'tiff',
+  'heic',
+  'heif',
+])
+
+const VIDEO_EXT = new Set([
+  'mp4',
+  'webm',
+  'mov',
+  'm4v',
+  'avi',
+  'mkv',
+  'ogv',
+])
+
+function extensionOf(key: string): string {
+  const base = key.split('/').pop() || key
+  const dot = base.lastIndexOf('.')
+  if (dot <= 0) return ''
+  return base.slice(dot + 1).toLowerCase()
+}
+
+export function mediaKindForKey(key: string): MediaKind {
+  const ext = extensionOf(key)
+  if (IMAGE_EXT.has(ext)) return 'image'
+  if (VIDEO_EXT.has(ext)) return 'video'
+  return null
+}
+
+/** Same scheme as gallery / server: public base or /api/media/... proxy. */
+export function mediaUrlForKey(key: string, publicUrlBase?: string | null): string {
+  const encoded = key
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+  const base = publicUrlBase?.replace(/\/+$/, '') || null
+  if (base) return `${base}/${encoded}`
+  return `/api/media/${encoded}`
+}
+
+export function previewUrlForObject(
+  object: ListedObject,
+  publicUrlBase?: string | null,
+): string {
+  return object.publicUrl || mediaUrlForKey(object.key, publicUrlBase)
+}
+
+export type ListObjectsResponse = {
+  objects: ListedObject[]
+  /** Common prefixes (folders) under the current prefix when delimiter is used. */
+  prefixes: string[]
+  prefix: string
+  isTruncated: boolean
+  nextContinuationToken: string | null
+}
+
+export function getStoredSessionToken(): string {
+  return sessionStorage.getItem(SESSION_STORAGE_KEY) || ''
+}
+
+export function setStoredSessionToken(token: string): void {
+  if (token) {
+    sessionStorage.setItem(SESSION_STORAGE_KEY, token)
+  } else {
+    sessionStorage.removeItem(SESSION_STORAGE_KEY)
+  }
+}
+
+export function clearStoredSessionToken(): void {
+  sessionStorage.removeItem(SESSION_STORAGE_KEY)
+}
+
+async function parseError(res: Response): Promise<string> {
+  try {
+    const data = (await res.json()) as {
+      error?: string
+      hint?: string
+      missing?: string[]
+    }
+    const parts = [data.error, data.hint]
+    if (data.missing?.length) {
+      parts.push(`Missing: ${data.missing.join(', ')}`)
+    }
+    return parts.filter(Boolean).join(' — ') || res.statusText
+  } catch {
+    return res.statusText || 'Request failed'
+  }
+}
+
+function authHeaders(token: string): HeadersInit {
+  return {
+    Authorization: `Bearer ${token}`,
+  }
+}
+
+export async function loginAdmin(
+  username: string,
+  password: string,
+): Promise<{ token: string }> {
+  const res = await fetch('/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+  if (!res.ok) {
+    throw new Error(await parseError(res))
+  }
+  const data = (await res.json()) as { token?: string }
+  if (!data.token) {
+    throw new Error('Login succeeded but no session token was returned')
+  }
+  return { token: data.token }
+}
+
+export async function logoutAdmin(token: string): Promise<void> {
+  try {
+    await fetch('/api/logout', {
+      method: 'POST',
+      headers: authHeaders(token),
+    })
+  } catch {
+    // Best-effort; local session is cleared by the caller either way.
+  }
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
+  const res = await fetch('/api/health')
+  if (!res.ok) {
+    throw new Error(await parseError(res))
+  }
+  const data = (await res.json()) as Partial<HealthResponse> & {
+    ok: boolean
+  }
+  return {
+    ok: data.ok,
+    r2Configured: Boolean(data.r2Configured),
+    adminConfigured: data.adminConfigured !== false,
+    missing: Array.isArray(data.missing) ? data.missing : [],
+    bucket: data.bucket || 'haven',
+    endpoint: data.endpoint || '',
+    publicUrlBase: data.publicUrlBase ?? null,
+  }
+}
+
+export async function fetchStatus(token: string): Promise<{
+  configured: boolean
+  missing: string[]
+  bucket: string
+  publicUrlBase: string | null
+}> {
+  const res = await fetch('/api/status', {
+    headers: authHeaders(token),
+  })
+  if (!res.ok) {
+    throw new Error(await parseError(res))
+  }
+  return (await res.json()) as {
+    configured: boolean
+    missing: string[]
+    bucket: string
+    publicUrlBase: string | null
+  }
+}
+
+export async function listBucketObjects(
+  token: string,
+  options: { prefix?: string; continuationToken?: string } = {},
+): Promise<ListObjectsResponse> {
+  const params = new URLSearchParams()
+  if (options.prefix) params.set('prefix', options.prefix)
+  if (options.continuationToken) {
+    params.set('continuationToken', options.continuationToken)
+  }
+
+  const res = await fetch(`/api/objects?${params.toString()}`, {
+    headers: authHeaders(token),
+  })
+  if (!res.ok) {
+    throw new Error(await parseError(res))
+  }
+  const data = (await res.json()) as ListObjectsResponse
+  return {
+    ...data,
+    prefixes: Array.isArray(data.prefixes) ? data.prefixes : [],
+    objects: (data.objects || []).map((object) => ({
+      ...object,
+      // Older APIs may omit publicUrl in proxy mode — always fill a viewable URL.
+      publicUrl:
+        object.publicUrl || mediaUrlForKey(object.key),
+    })),
+  }
+}
+
+export async function deleteBucketObject(
+  token: string,
+  key: string,
+): Promise<{ key: string }> {
+  const encodedKey = key
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/')
+  const res = await fetch(`/api/objects/${encodedKey}`, {
+    method: 'DELETE',
+    headers: authHeaders(token),
+  })
+  if (!res.ok) {
+    throw new Error(await parseError(res))
+  }
+  const data = (await res.json()) as { key?: string }
+  return { key: data.key || key }
+}
+
+export type UploadProgressEvent = {
+  loaded: number
+  total: number
+  percent: number
+}
+
+export function uploadFileToR2(options: {
+  token: string
+  file: File
+  relativeKey: string
+  prefix?: string
+  signal?: AbortSignal
+  onProgress?: (event: UploadProgressEvent) => void
+}): Promise<{ key: string }> {
+  const { token, file, relativeKey, prefix = '', signal, onProgress } = options
+
+  return new Promise((resolve, reject) => {
+    const params = new URLSearchParams()
+    params.set('key', relativeKey)
+    if (prefix.trim()) params.set('prefix', prefix.trim())
+
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', `/api/upload?${params.toString()}`)
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    xhr.setRequestHeader(
+      'Content-Type',
+      file.type || 'application/octet-stream',
+    )
+
+    const onAbort = () => {
+      xhr.abort()
+    }
+
+    if (signal) {
+      if (signal.aborted) {
+        reject(new DOMException('Upload aborted', 'AbortError'))
+        return
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (!event.lengthComputable || !onProgress) return
+      const percent = Math.round((event.loaded / event.total) * 100)
+      onProgress({
+        loaded: event.loaded,
+        total: event.total,
+        percent,
+      })
+    }
+
+    xhr.onload = () => {
+      signal?.removeEventListener('abort', onAbort)
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const data = JSON.parse(xhr.responseText) as { key: string }
+          resolve({ key: data.key })
+        } catch {
+          resolve({ key: relativeKey })
+        }
+        return
+      }
+
+      try {
+        const data = JSON.parse(xhr.responseText) as {
+          error?: string
+          hint?: string
+          missing?: string[]
+        }
+        const parts = [data.error, data.hint]
+        if (data.missing?.length) {
+          parts.push(`Missing: ${data.missing.join(', ')}`)
+        }
+        reject(new Error(parts.filter(Boolean).join(' — ') || xhr.statusText))
+      } catch {
+        reject(new Error(xhr.statusText || 'Upload failed'))
+      }
+    }
+
+    xhr.onerror = () => {
+      signal?.removeEventListener('abort', onAbort)
+      reject(new Error('Network error during upload'))
+    }
+
+    xhr.onabort = () => {
+      signal?.removeEventListener('abort', onAbort)
+      reject(new DOMException('Upload aborted', 'AbortError'))
+    }
+
+    xhr.send(file)
+  })
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let value = bytes / 1024
+  let unitIndex = 0
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024
+    unitIndex += 1
+  }
+  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unitIndex]}`
+}
