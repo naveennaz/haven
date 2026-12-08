@@ -250,11 +250,10 @@ call :step "SSH remote deploy"
 >> "%LOG%" echo --- SSH: pull + docker compose ---
 
 REM Run staged script with env vars. No bash metacharacters for cmd to mangle.
-if defined REMOTE_ENV_STAGING if not "!REMOTE_ENV_STAGING!"=="" (
-  ssh -i "%SSH_KEY%" -o StrictHostKeyChecking=accept-new "%SSH_USER%@%SSH_HOST%" "REMOTE_DIR='%REMOTE_DIR%' REPO_URL='%REPO_URL%' BRANCH='%BRANCH%' HEALTH_URL='%HEALTH_URL%' ENV_STAGING='!REMOTE_ENV_STAGING!' bash '%REMOTE_SCRIPT%'" >> "%LOG%" 2>&1
-) else (
-  ssh -i "%SSH_KEY%" -o StrictHostKeyChecking=accept-new "%SSH_USER%@%SSH_HOST%" "REMOTE_DIR='%REMOTE_DIR%' REPO_URL='%REPO_URL%' BRANCH='%BRANCH%' HEALTH_URL='%HEALTH_URL%' bash '%REMOTE_SCRIPT%'" >> "%LOG%" 2>&1
-)
+REM Always pass ENV_STAGING (empty when unused). Do not nest "if defined" with else —
+REM cmd attaches else to the inner if only, so the SSH step would be skipped entirely.
+if not defined REMOTE_ENV_STAGING set "REMOTE_ENV_STAGING="
+ssh -i "%SSH_KEY%" -o StrictHostKeyChecking=accept-new "%SSH_USER%@%SSH_HOST%" "REMOTE_DIR='%REMOTE_DIR%' REPO_URL='%REPO_URL%' BRANCH='%BRANCH%' HEALTH_URL='%HEALTH_URL%' ENV_STAGING='!REMOTE_ENV_STAGING!' bash '%REMOTE_SCRIPT%'" >> "%LOG%" 2>&1
 
 if errorlevel 1 (
   set "FAIL_CODE=!ERRORLEVEL!"
