@@ -119,7 +119,7 @@ One container runs Express with `NODE_ENV=production`: it serves the Vite `dist`
 
 ### Required env vars
 
-Same as local (see table above). Compose injects them with `env_file: .env` and sets `NODE_ENV=production`. Default mapping: **host `8080` → container `8787`**.
+Same as local (see table above). Compose injects them with `env_file: .env` and sets `NODE_ENV=production`. Default mapping: **host `8084` → container `8787`**. The built image is tagged **`haven:latest`**; the container is named **`haven`**.
 
 ### Build and run
 
@@ -135,7 +135,7 @@ Useful commands:
 ```bash
 docker compose logs -f          # follow logs
 docker compose ps               # status / health
-curl http://localhost:8080/api/health
+curl http://localhost:8084/api/health
 docker compose down             # stop
 ```
 
@@ -143,17 +143,17 @@ Or without Compose:
 
 ```bash
 docker build -t haven:latest .
-docker run --rm -p 8080:8787 --env-file .env -e NODE_ENV=production haven:latest
+docker run --rm -p 8084:8787 --name haven --env-file .env -e NODE_ENV=production haven:latest
 ```
 
 ### URLs after deploy
 
 | URL | Purpose |
 | --- | --- |
-| `http://localhost:8080/` | Public gallery |
-| `http://localhost:8080/admin` | Admin login / uploads |
-| `http://localhost:8080/api/health` | Config/health (no secrets) |
-| `http://localhost:8080/api/albums` | Public album list |
+| `http://localhost:8084/` | Public gallery |
+| `http://localhost:8084/admin` | Admin login / uploads |
+| `http://localhost:8084/api/health` | Config/health (no secrets) |
+| `http://localhost:8084/api/albums` | Public album list |
 
 SPA routes such as `/admin` are served via Express static + `index.html` fallback. API paths always take precedence.
 
@@ -176,6 +176,8 @@ The image and Compose file probe `GET /api/health`. A healthy response means the
 
 `deploy.bat` pushes (optional) to GitHub, then SSHs to the production host, `git pull`s `main` into `/root/haven`, and runs `docker compose up --build -d`. Secrets are never hardcoded in the bat file; the server must already have a `.env`.
 
+Each run writes a timestamped log under `logs\` (e.g. `logs\deploy-20260308-161430.log`) and updates `logs\deploy-latest.log`. Git push, SSH, and remote command stdout/stderr go there — open that file if a deploy fails. The `logs/` folder is gitignored.
+
 ```bat
 deploy.bat              REM prompts: push current branch to origin?
 deploy.bat --push       REM git push, then deploy
@@ -190,9 +192,9 @@ Edit `SSH_KEY`, `SSH_HOST`, `SSH_USER`, and `REMOTE_DIR` at the top of `deploy.b
 1. Install Docker Engine + Compose plugin, and `git`.
 2. Ensure the SSH key in `deploy.bat` can log in as the deploy user.
 3. Create `/root/haven/.env` from `.env.example` (R2 + admin credentials), or run `deploy.bat --upload-env` once.
-4. Open host port **8080** (or terminate TLS on a reverse proxy in front of the container).
+4. Open host port **8084** (or terminate TLS on a reverse proxy in front of the container).
 
-After deploy: `http://<host>:8080/`, `/admin`, and `/api/health`.
+After deploy: `http://<host>:8084/`, `/admin`, and `/api/health`.
 
 ## Upload via admin → see on home
 
