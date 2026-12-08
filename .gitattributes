@@ -1,0 +1,2 @@
+# Windows batch files must use CRLF or cmd.exe misparses lines
+*.bat text eol=crlf

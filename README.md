@@ -90,7 +90,7 @@ npm run dev:web
 npm run dev:api
 ```
 
-Production build (UI):
+Production build (UI only, for local checks):
 
 ```bash
 npm run build
@@ -98,6 +98,101 @@ npm run preview
 ```
 
 Keep `npm run start:api` (or `dev:api`) running alongside preview so the gallery and uploads can reach R2.
+
+For a single process that serves the built SPA and the API together (what Docker uses):
+
+```bash
+npm run build
+NODE_ENV=production npm start
+```
+
+Then open [http://localhost:8787](http://localhost:8787) (or whatever `PORT` is).
+
+## Production with Docker
+
+One container runs Express with `NODE_ENV=production`: it serves the Vite `dist` build for `/` and `/admin`, and handles all `/api/*` routes (including the media proxy when `R2_PUBLIC_URL_BASE` is unset).
+
+### Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) and Docker Compose v2
+- A filled `.env` (from `.env.example`) with R2 + admin credentials — **never bake secrets into the image**
+
+### Required env vars
+
+Same as local (see table above). Compose injects them with `env_file: .env` and sets `NODE_ENV=production`. Default mapping: **host `8080` → container `8787`**.
+
+### Build and run
+
+```bash
+cp .env.example .env
+# edit .env with R2_* and ADMIN_* values
+
+docker compose up --build -d
+```
+
+Useful commands:
+
+```bash
+docker compose logs -f          # follow logs
+docker compose ps               # status / health
+curl http://localhost:8080/api/health
+docker compose down             # stop
+```
+
+Or without Compose:
+
+```bash
+docker build -t haven:latest .
+docker run --rm -p 8080:8787 --env-file .env -e NODE_ENV=production haven:latest
+```
+
+### URLs after deploy
+
+| URL | Purpose |
+| --- | --- |
+| `http://localhost:8080/` | Public gallery |
+| `http://localhost:8080/admin` | Admin login / uploads |
+| `http://localhost:8080/api/health` | Config/health (no secrets) |
+| `http://localhost:8080/api/albums` | Public album list |
+
+SPA routes such as `/admin` are served via Express static + `index.html` fallback. API paths always take precedence.
+
+### Media: `R2_PUBLIC_URL_BASE` vs proxy
+
+- **Unset (recommended default)** — browsers load media from `/api/media/...` on the same origin; the container streams from R2 with Range support. Works with private buckets.
+- **Set** — album JSON returns absolute public URLs; enable a public bucket / custom domain in Cloudflare. The container does not need to proxy bytes for those objects.
+
+### Healthcheck
+
+The image and Compose file probe `GET /api/health`. A healthy response means the process is up; check the JSON for `r2Configured` / `adminConfigured` if gallery or login fail.
+
+### Notes
+
+- `.env` is listed in `.dockerignore` and must not be copied into the image.
+- Changing env vars requires recreating the container (`docker compose up -d --force-recreate`).
+- Put a reverse proxy (Caddy/nginx/Traefik) in front for TLS in real production; keep this container as the app origin.
+
+### Deploy from Windows (`deploy.bat`)
+
+`deploy.bat` pushes (optional) to GitHub, then SSHs to the production host, `git pull`s `main` into `/root/haven`, and runs `docker compose up --build -d`. Secrets are never hardcoded in the bat file; the server must already have a `.env`.
+
+```bat
+deploy.bat              REM prompts: push current branch to origin?
+deploy.bat --push       REM git push, then deploy
+deploy.bat --yes        REM deploy without pushing
+deploy.bat --upload-env REM also scp local .env (first-time / rare)
+```
+
+Edit `SSH_KEY`, `SSH_HOST`, `SSH_USER`, and `REMOTE_DIR` at the top of `deploy.bat` if the server changes.
+
+**One-time server setup**
+
+1. Install Docker Engine + Compose plugin, and `git`.
+2. Ensure the SSH key in `deploy.bat` can log in as the deploy user.
+3. Create `/root/haven/.env` from `.env.example` (R2 + admin credentials), or run `deploy.bat --upload-env` once.
+4. Open host port **8080** (or terminate TLS on a reverse proxy in front of the container).
+
+After deploy: `http://<host>:8080/`, `/admin`, and `/api/health`.
 
 ## Upload via admin → see on home
 

@@ -1,6 +1,9 @@
 import cors from 'cors'
 import express, { type Response } from 'express'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { Readable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
 import {
   getGalleryAlbum,
   listGalleryAlbums,
@@ -27,6 +30,9 @@ import {
 
 const app = express()
 const port = Number(process.env.PORT || 8787)
+const isProduction = process.env.NODE_ENV === 'production'
+const distPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
+const serveSpa = isProduction && existsSync(distPath)
 
 app.use(cors({ origin: true }))
 app.use(express.json({ limit: '1mb' }))
@@ -314,6 +320,27 @@ app.put('/api/upload', requireAdmin, async (req, res) => {
   }
 })
 
+if (serveSpa) {
+  app.use(
+    express.static(distPath, {
+      index: false,
+      maxAge: '1h',
+      fallthrough: true,
+    }),
+  )
+
+  // SPA fallback for client routes such as /admin (API routes already matched above).
+  app.get('/{*path}', (req, res, next) => {
+    if (req.path.startsWith('/api')) {
+      next()
+      return
+    }
+    res.sendFile(join(distPath, 'index.html'), (error) => {
+      if (error) next(error)
+    })
+  })
+}
+
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' })
 })
@@ -321,7 +348,12 @@ app.use((_req, res) => {
 app.listen(port, () => {
   const status = getR2ConfigStatus()
   const admin = getAdminAuthStatus()
-  console.log(`Haven API listening on http://localhost:${port}`)
+  console.log(
+    `Haven ${serveSpa ? 'app' : 'API'} listening on http://localhost:${port}`,
+  )
+  if (serveSpa) {
+    console.log(`Serving SPA from ${distPath}`)
+  }
   if (!admin.configured) {
     console.warn(
       `Admin auth not configured. Missing: ${admin.missing.join(', ')}`,

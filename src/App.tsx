@@ -121,15 +121,16 @@ function GalleryApp() {
   if (openId) {
     return (
       <div className="app">
-        <div className="app__atmosphere" aria-hidden="true" />
         {detailState === 'loading' ? (
           <div className="catalog-status" role="status">
-            <p>Loading album…</p>
+            <p className="catalog-status__label">Opening album</p>
+            <p>Loading gallery…</p>
           </div>
         ) : null}
         {detailState === 'error' ? (
           <div className="catalog-status catalog-status--error" role="alert">
-            <p>{detailError || 'Could not open this album.'}</p>
+            <p className="catalog-status__label">Couldn’t open</p>
+            <p>{detailError || 'This album could not be loaded.'}</p>
             <button type="button" className="catalog-status__action" onClick={() => setOpenId(null)}>
               Back to albums
             </button>
@@ -144,8 +145,6 @@ function GalleryApp() {
 
   return (
     <div className="app">
-      <div className="app__atmosphere" aria-hidden="true" />
-
       <header className="hero">
         <div className="hero__visual" aria-hidden="true">
           {heroCover ? (
@@ -157,9 +156,9 @@ function GalleryApp() {
         </div>
         <div className="hero__copy">
           <p className="hero__brand">Haven</p>
-          <h1 className="hero__headline">Your visual archive</h1>
+          <h1 className="hero__headline">Personal albums, quietly kept</h1>
           <p className="hero__support">
-            Browse photo and video albums stored in your R2 bucket.
+            Browse photos and videos in a calm, spacious gallery.
           </p>
           <div className="hero__controls">
             <SearchBar value={query} onChange={setQuery} />
@@ -169,9 +168,12 @@ function GalleryApp() {
 
       <main className="catalog">
         <div className="catalog__toolbar">
-          {allTags.length > 1 ? (
-            <TagFilter tags={allTags} active={tag} onChange={setTag} />
-          ) : null}
+          <div className="catalog__toolbar-main">
+            <h2 className="catalog__heading">Albums</h2>
+            {allTags.length > 1 ? (
+              <TagFilter tags={allTags} active={tag} onChange={setTag} />
+            ) : null}
+          </div>
           <p className="catalog__count" aria-live="polite">
             {loadState === 'loading'
               ? 'Loading…'
@@ -181,15 +183,17 @@ function GalleryApp() {
 
         {loadState === 'loading' ? (
           <div className="catalog-status" role="status">
-            <p>Loading albums from R2…</p>
+            <p className="catalog-status__label">Loading gallery</p>
+            <p>Finding albums…</p>
           </div>
         ) : null}
 
         {loadState === 'error' ? (
           <div className="catalog-status catalog-status--error" role="alert">
+            <p className="catalog-status__label">Gallery unavailable</p>
             <p>{loadError || 'Could not load albums.'}</p>
             <p className="catalog-status__hint">
-              Confirm the API is running and R2 credentials are set, then refresh.
+              Confirm the API is running and storage credentials are set, then refresh.
             </p>
           </div>
         ) : null}
