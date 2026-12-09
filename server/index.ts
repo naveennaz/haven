@@ -112,9 +112,75 @@ app.get('/api/albums/*id', async (req, res) => {
   }
 })
 
+function filenameFromObjectKey(key: string): string {
+  const base = key.split('/').pop() || key
+  return base.trim() || 'download'
+}
+
+/** RFC 5987 Content-Disposition so browsers save with the object basename. */
+function contentDispositionAttachment(filename: string): string {
+  const fallback = filename
+    .replace(/[^\x20-\x7E]/g, '_')
+    .replace(/["\\]/g, '_')
+  const encoded = encodeURIComponent(filename).replace(
+    /['()]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`
+}
+
+type StreamMediaOptions = {
+  key: string
+  range?: string
+  asAttachment?: boolean
+}
+
+async function streamMediaObject(
+  res: Response,
+  options: StreamMediaOptions,
+): Promise<void> {
+  const { key, range, asAttachment = false } = options
+  const object = await getObject({ key, range: asAttachment ? undefined : range })
+  const contentType = object.ContentType || 'application/octet-stream'
+
+  res.status(object.ContentRange ? 206 : 200)
+  res.setHeader('Content-Type', contentType)
+  res.setHeader('Accept-Ranges', 'bytes')
+  res.setHeader(
+    'Cache-Control',
+    asAttachment ? 'private, no-store' : 'public, max-age=3600',
+  )
+  if (asAttachment) {
+    res.setHeader(
+      'Content-Disposition',
+      contentDispositionAttachment(filenameFromObjectKey(key)),
+    )
+  }
+  if (typeof object.ContentLength === 'number') {
+    res.setHeader('Content-Length', String(object.ContentLength))
+  }
+  if (object.ContentRange) {
+    res.setHeader('Content-Range', object.ContentRange)
+  }
+  if (object.ETag) {
+    res.setHeader('ETag', object.ETag)
+  }
+  if (object.LastModified) {
+    res.setHeader('Last-Modified', object.LastModified.toUTCString())
+  }
+
+  const body = object.Body as Readable | undefined
+  if (!body || typeof body.pipe !== 'function') {
+    res.status(500).json({ error: 'Empty media body' })
+    return
+  }
+  body.pipe(res)
+}
+
 /**
- * Authenticated R2 proxy for private buckets (default when R2_PUBLIC_URL_BASE
- * is unset). Supports Range so HTML5 video seeking works.
+ * R2 proxy for private buckets (default when R2_PUBLIC_URL_BASE is unset).
+ * Supports Range so HTML5 video seeking works. Pass ?download=1 to force
+ * Content-Disposition: attachment (same as /api/download).
  */
 app.get('/api/media/*key', async (req, res) => {
   if (!requireR2(res)) return
@@ -125,36 +191,42 @@ app.get('/api/media/*key', async (req, res) => {
     return
   }
 
+  const asAttachment =
+    req.query.download === '1' ||
+    req.query.download === 'true' ||
+    req.query.download === ''
+
   try {
-    const range = req.header('range') || undefined
-    const object = await getObject({ key, range })
-    const contentType = object.ContentType || 'application/octet-stream'
-
-    res.status(object.ContentRange ? 206 : 200)
-    res.setHeader('Content-Type', contentType)
-    res.setHeader('Accept-Ranges', 'bytes')
-    res.setHeader('Cache-Control', 'public, max-age=3600')
-    if (typeof object.ContentLength === 'number') {
-      res.setHeader('Content-Length', String(object.ContentLength))
-    }
-    if (object.ContentRange) {
-      res.setHeader('Content-Range', object.ContentRange)
-    }
-    if (object.ETag) {
-      res.setHeader('ETag', object.ETag)
-    }
-    if (object.LastModified) {
-      res.setHeader('Last-Modified', object.LastModified.toUTCString())
-    }
-
-    const body = object.Body as Readable | undefined
-    if (!body || typeof body.pipe !== 'function') {
-      res.status(500).json({ error: 'Empty media body' })
-      return
-    }
-    body.pipe(res)
+    const range = asAttachment ? undefined : req.header('range') || undefined
+    await streamMediaObject(res, { key, range, asAttachment })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Media fetch failed'
+    const notFound =
+      typeof error === 'object' &&
+      error !== null &&
+      'name' in error &&
+      (error.name === 'NoSuchKey' || error.name === 'NotFound')
+    if (!res.headersSent) {
+      res.status(notFound ? 404 : 500).json({ error: message })
+    }
+  }
+})
+
+/** Public download proxy — always attachment; unauthenticated like /api/media. */
+app.get('/api/download/*key', async (req, res) => {
+  if (!requireR2(res)) return
+
+  const key = paramPath(req.params.key).replace(/^\/+/, '')
+  if (!key || key.includes('..')) {
+    res.status(400).json({ error: 'Invalid media key' })
+    return
+  }
+
+  try {
+    await streamMediaObject(res, { key, asAttachment: true })
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'Download failed'
     const notFound =
       typeof error === 'object' &&
       error !== null &&

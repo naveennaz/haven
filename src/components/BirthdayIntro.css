@@ -1,0 +1,517 @@
+/* Birthday gift intro — warm celebratory palette, separate from studio cyan */
+
+.birthday-intro {
+  --bi-night: #1a1210;
+  --bi-blush: #3a221c;
+  --bi-cream: #fff4ea;
+  --bi-gold: #e8b86a;
+  --bi-rose: #d9786a;
+  --bi-ink: #2a1c18;
+
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 20%, rgba(232, 184, 106, 0.18), transparent 55%),
+    radial-gradient(ellipse 90% 70% at 80% 90%, rgba(217, 120, 106, 0.14), transparent 50%),
+    linear-gradient(165deg, #241814 0%, var(--bi-night) 48%, #120e0c 100%);
+  color: var(--bi-cream);
+  overflow: hidden;
+  animation: bi-enter 0.55s ease both;
+}
+
+.birthday-intro--exit {
+  animation: bi-leave 0.65s ease both;
+  pointer-events: none;
+}
+
+.birthday-intro__glow {
+  position: absolute;
+  inset: 20% 10% auto;
+  height: 40%;
+  background: radial-gradient(ellipse at center, rgba(255, 180, 90, 0.16), transparent 70%);
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+
+.birthday-intro--cut .birthday-intro__glow,
+.birthday-intro--reveal .birthday-intro__glow,
+.birthday-intro--exit .birthday-intro__glow {
+  opacity: 0.35;
+}
+
+.birthday-intro__chrome {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding:
+    max(0.75rem, env(safe-area-inset-top, 0px))
+    max(0.75rem, env(safe-area-inset-right, 0px))
+    0.5rem
+    max(0.75rem, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+}
+
+.birthday-intro__mute,
+.birthday-intro__skip {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 1px solid rgba(232, 184, 106, 0.7);
+  background: rgba(42, 28, 24, 0.92);
+  color: var(--bi-cream);
+  padding: 0.55rem 0.95rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 0;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.birthday-intro__mute-icon {
+  flex-shrink: 0;
+  display: block;
+}
+
+.birthday-intro__mute-label {
+  line-height: 1;
+}
+
+.birthday-intro__mute[aria-pressed='true'] {
+  border-color: var(--bi-gold);
+  color: var(--bi-gold);
+  background: rgba(26, 18, 16, 0.96);
+}
+
+.birthday-intro__mute:hover,
+.birthday-intro__mute:focus-visible,
+.birthday-intro__skip:hover,
+.birthday-intro__skip:focus-visible {
+  color: #fff8f0;
+  border-color: #f0c98a;
+  background: rgba(58, 34, 28, 0.98);
+}
+
+.birthday-intro__stage {
+  position: relative;
+  z-index: 1; /* keep scene below top chrome (mute / skip) */
+  width: min(100%, 28rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.35rem;
+}
+
+.birthday-intro__eyebrow {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--bi-gold);
+}
+
+.birthday-intro__title {
+  margin: 0.15rem 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(2.1rem, 8vw, 3.25rem);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  color: var(--bi-cream);
+}
+
+.birthday-intro__hint {
+  margin: 0.55rem 0 0;
+  min-height: 1.4em;
+  color: rgba(255, 244, 234, 0.68);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.birthday-intro__scene {
+  position: relative;
+  width: min(100%, 280px);
+  margin-top: 1.25rem;
+  aspect-ratio: 280 / 260;
+}
+
+.birthday-intro__cake {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.35));
+}
+
+/* Flame flicker */
+.birthday-intro__flame {
+  transform-origin: 140px 90px;
+  animation: bi-flicker 0.85s ease-in-out infinite alternate;
+}
+
+.birthday-intro__flame-inner {
+  transform-origin: 140px 86px;
+  animation: bi-flicker 0.65s ease-in-out infinite alternate-reverse;
+}
+
+.birthday-intro__smoke {
+  opacity: 0;
+  fill: rgba(255, 244, 234, 0.45);
+}
+
+.birthday-intro--cut .birthday-intro__flame,
+.birthday-intro--reveal .birthday-intro__flame,
+.birthday-intro--exit .birthday-intro__flame,
+.birthday-intro--cut .birthday-intro__flame-inner,
+.birthday-intro--reveal .birthday-intro__flame-inner,
+.birthday-intro--exit .birthday-intro__flame-inner {
+  animation: bi-flame-out 0.4s ease forwards;
+}
+
+.birthday-intro--cut .birthday-intro__smoke,
+.birthday-intro--reveal .birthday-intro__smoke,
+.birthday-intro--exit .birthday-intro__smoke {
+  animation: bi-smoke 0.9s ease forwards;
+}
+
+.birthday-intro__knife {
+  opacity: 0;
+  transform-origin: 190px 90px;
+  pointer-events: none;
+}
+
+.birthday-intro--cut .birthday-intro__knife {
+  opacity: 1;
+  animation: bi-knife-ready 0.55s ease both;
+}
+
+.birthday-intro--reveal .birthday-intro__knife,
+.birthday-intro--exit .birthday-intro__knife {
+  opacity: 1;
+  animation: bi-knife-cut 0.7s ease forwards;
+}
+
+.birthday-intro__half {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.birthday-intro--reveal .birthday-intro__half--left,
+.birthday-intro--exit .birthday-intro__half--left {
+  animation: bi-split-left 0.85s cubic-bezier(0.22, 0.8, 0.28, 1) forwards;
+}
+
+.birthday-intro--reveal .birthday-intro__half--right,
+.birthday-intro--exit .birthday-intro__half--right {
+  animation: bi-split-right 0.85s cubic-bezier(0.22, 0.8, 0.28, 1) forwards;
+}
+
+.birthday-intro--reveal .birthday-intro__candle,
+.birthday-intro--exit .birthday-intro__candle {
+  animation: bi-candle-drop 0.7s ease forwards;
+}
+
+/* Large tap target over the flame */
+.birthday-intro__flame-btn {
+  position: absolute;
+  left: 50%;
+  top: 16%;
+  transform: translateX(-50%);
+  width: 76px;
+  height: 76px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.birthday-intro__flame-pulse {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  box-shadow: 0 0 0 0 rgba(255, 193, 77, 0.45);
+  animation: bi-pulse 1.6s ease-out infinite;
+}
+
+.birthday-intro__flame-btn:focus-visible {
+  outline: 2px solid var(--bi-gold);
+  outline-offset: 3px;
+}
+
+.birthday-intro__cut-btn {
+  position: absolute;
+  left: 50%;
+  bottom: -0.35rem;
+  transform: translateX(-50%);
+  min-width: 10.5rem;
+  min-height: 2.75rem;
+  padding: 0.7rem 1.35rem;
+  border: 1px solid rgba(232, 184, 106, 0.55);
+  background: linear-gradient(180deg, #f0c98a 0%, #d9a45a 100%);
+  color: var(--bi-ink);
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border-radius: 0;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  animation: bi-cut-btn-in 0.4s ease both;
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+
+.birthday-intro__cut-btn:hover {
+  filter: brightness(1.05);
+}
+
+.birthday-intro__cut-btn:active {
+  transform: translateX(-50%) translateY(1px);
+}
+
+.birthday-intro__confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.birthday-intro__bit {
+  position: absolute;
+  top: 42%;
+  left: calc(18% + (var(--i) * 3.6%));
+  width: 7px;
+  height: 10px;
+  opacity: 0;
+  animation: bi-confetti 1.35s ease-out forwards;
+  animation-delay: calc(var(--i) * 28ms);
+}
+
+.birthday-intro__bit--0 { background: #e8b86a; }
+.birthday-intro__bit--1 { background: #d9786a; }
+.birthday-intro__bit--2 { background: #f4e2c8; }
+.birthday-intro__bit--3 { background: #c45c5c; border-radius: 50%; }
+.birthday-intro__bit--4 { background: #f0c98a; }
+.birthday-intro__bit--5 { background: #fff4ea; width: 5px; height: 5px; border-radius: 50%; }
+
+@keyframes bi-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bi-leave {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes bi-flicker {
+  from {
+    transform: scale(1) rotate(-4deg) translateY(0);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.08) rotate(5deg) translateY(-2px);
+    opacity: 0.92;
+  }
+}
+
+@keyframes bi-flame-out {
+  to {
+    opacity: 0;
+    transform: scale(0.2) translateY(8px);
+  }
+}
+
+@keyframes bi-smoke {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-28px);
+  }
+}
+
+@keyframes bi-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 193, 77, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 18px rgba(255, 193, 77, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 193, 77, 0);
+  }
+}
+
+@keyframes bi-knife-ready {
+  from {
+    opacity: 0;
+    transform: translate(18px, -24px) rotate(-12deg);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg);
+  }
+}
+
+@keyframes bi-knife-cut {
+  0% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  45% {
+    transform: translate(-28px, 42px) rotate(18deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-12px, 58px) rotate(22deg);
+  }
+}
+
+@keyframes bi-split-left {
+  to {
+    transform: translate(-18px, 6px) rotate(-6deg);
+  }
+}
+
+@keyframes bi-split-right {
+  to {
+    transform: translate(18px, 6px) rotate(6deg);
+  }
+}
+
+@keyframes bi-candle-drop {
+  to {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes bi-cut-btn-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+@keyframes bi-confetti {
+  0% {
+    opacity: 0;
+    transform: translateY(0) rotate(0deg) scale(0.6);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-120px) rotate(220deg) scale(1);
+  }
+}
+
+@media (max-width: 480px) {
+  .birthday-intro__chrome {
+    padding:
+      max(0.65rem, env(safe-area-inset-top, 0px))
+      max(0.65rem, env(safe-area-inset-right, 0px))
+      0.4rem
+      max(0.65rem, env(safe-area-inset-left, 0px));
+  }
+
+  .birthday-intro__mute,
+  .birthday-intro__skip {
+    min-height: 2.75rem;
+    padding: 0.55rem 0.8rem;
+    font-size: 0.74rem;
+  }
+
+  .birthday-intro__scene {
+    width: min(100%, 240px);
+  }
+
+  .birthday-intro__flame-btn {
+    width: 80px;
+    height: 80px;
+  }
+
+  .birthday-intro__cut-btn {
+    min-width: 11rem;
+    bottom: -0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .birthday-intro,
+  .birthday-intro--exit,
+  .birthday-intro__flame,
+  .birthday-intro__flame-inner,
+  .birthday-intro__smoke,
+  .birthday-intro__knife,
+  .birthday-intro__half--left,
+  .birthday-intro__half--right,
+  .birthday-intro__candle,
+  .birthday-intro__flame-pulse,
+  .birthday-intro__cut-btn,
+  .birthday-intro__bit {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .birthday-intro--cut .birthday-intro__flame,
+  .birthday-intro--reveal .birthday-intro__flame,
+  .birthday-intro--exit .birthday-intro__flame,
+  .birthday-intro--cut .birthday-intro__flame-inner,
+  .birthday-intro--reveal .birthday-intro__flame-inner,
+  .birthday-intro--exit .birthday-intro__flame-inner {
+    opacity: 0;
+  }
+
+  .birthday-intro--cut .birthday-intro__knife,
+  .birthday-intro--reveal .birthday-intro__knife,
+  .birthday-intro--exit .birthday-intro__knife {
+    opacity: 1;
+  }
+
+  .birthday-intro--reveal .birthday-intro__half--left {
+    transform: translate(-14px, 4px);
+  }
+
+  .birthday-intro--reveal .birthday-intro__half--right {
+    transform: translate(14px, 4px);
+  }
+
+  .birthday-intro__confetti {
+    display: none;
+  }
+}

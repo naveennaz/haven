@@ -11,6 +11,8 @@ import {
   clearStoredSessionToken,
   deleteBucketObject,
   deleteBucketPrefix,
+  downloadFilenameForKey,
+  downloadUrlForKey,
   fetchHealth,
   formatBytes,
   getStoredSessionToken,
@@ -1162,6 +1164,30 @@ export function AdminPanel() {
                                 </svg>
                               </button>
                             )}
+                            <a
+                              className="admin__btn admin__btn--icon"
+                              href={downloadUrlForKey(object.key)}
+                              download={downloadFilenameForKey(object.key)}
+                              aria-label={`Download ${object.key}`}
+                              title="Download"
+                            >
+                              <svg
+                                className="admin__btn-icon"
+                                viewBox="0 0 24 24"
+                                width="18"
+                                height="18"
+                                aria-hidden="true"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M12 3v12" />
+                                <path d="M7 10l5 5 5-5" />
+                                <path d="M5 21h14" />
+                              </svg>
+                            </a>
                             <button
                               type="button"
                               className="admin__btn admin__btn--danger admin__btn--icon"
@@ -1348,6 +1374,13 @@ export function AdminPanel() {
                 rel="noreferrer"
               >
                 Open in new tab
+              </a>
+              <a
+                className="admin__btn"
+                href={downloadUrlForKey(preview.key)}
+                download={downloadFilenameForKey(preview.key)}
+              >
+                Download
               </a>
               <button
                 type="button"

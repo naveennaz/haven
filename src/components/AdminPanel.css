@@ -253,12 +253,16 @@
 
 .admin__btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--line);
   background: rgba(231, 243, 239, 0.05);
   color: var(--foam);
   border-radius: 999px;
   padding: 0.65rem 1rem;
   font-weight: 600;
+  text-decoration: none;
   transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
 }
 
@@ -701,7 +705,7 @@
 
 .admin__th-actions,
 .admin__table-actions {
-  width: 8rem;
+  width: 10.5rem;
   white-space: nowrap;
   vertical-align: middle;
 }
@@ -1017,7 +1021,7 @@ video.admin__preview-media {
 
   .admin__th-actions,
   .admin__table-actions {
-    width: 8rem;
+    width: 10.5rem;
   }
 
   .admin__table-actions-inner {

@@ -1,9 +1,13 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { SearchBar } from './components/SearchBar'
 import { TagFilter } from './components/TagFilter'
 import { AlbumGrid } from './components/AlbumGrid'
 import { AlbumDetail } from './components/AlbumDetail'
 import { AdminPanel } from './components/AdminPanel'
+import {
+  BirthdayIntro,
+  clearBirthdayIntroStorage,
+} from './components/BirthdayIntro'
 import {
   fetchAlbum,
   fetchAlbumSummaries,
@@ -30,8 +34,20 @@ function GalleryApp() {
     'idle',
   )
   const [detailError, setDetailError] = useState<string | null>(null)
+  const [introDone, setIntroDone] = useState(false)
+  const stopIntroMusicRef = useRef<((fadeMs?: number) => void) | null>(null)
 
   const deferredQuery = useDeferredValue(query)
+  const showIntro = !openId && !introDone
+
+  const endIntro = () => {
+    stopIntroMusicRef.current?.(0)
+    setIntroDone(true)
+  }
+
+  useEffect(() => {
+    clearBirthdayIntroStorage()
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -145,80 +161,98 @@ function GalleryApp() {
 
   return (
     <div className="app">
-      <header className="hero">
-        <div className="hero__visual" aria-hidden="true">
-          {heroCover ? (
-            <img src={heroCover} alt="" className="hero__image" />
-          ) : (
-            <div className="hero__image hero__image--fallback" />
-          )}
-          <div className="hero__veil" />
-        </div>
-        <div className="hero__copy">
-          <p className="hero__brand">Haven</p>
-          <h1 className="hero__headline">Private media studio</h1>
-          <p className="hero__support">
-            Photo and video albums, edited for the screen.
-          </p>
-          <div className="hero__controls">
-            <SearchBar value={query} onChange={setQuery} />
-          </div>
-        </div>
-      </header>
+      {showIntro ? (
+        <BirthdayIntro
+          onStopMusicReady={(stop) => {
+            stopIntroMusicRef.current = stop
+          }}
+          onComplete={endIntro}
+          onSkip={endIntro}
+        />
+      ) : null}
 
-      <main className="catalog">
-        <div className="catalog__toolbar">
-          <div className="catalog__toolbar-main">
-            <div className="catalog__heading-row">
-              <h2 className="catalog__heading">Index</h2>
-              <p className="catalog__count" aria-live="polite">
-                {loadState === 'loading'
-                  ? 'Loading…'
-                  : `${filtered.length} ${filtered.length === 1 ? 'album' : 'albums'}`}
+      <div
+        className={
+          showIntro ? 'app__gallery app__gallery--gated' : 'app__gallery'
+        }
+        aria-hidden={showIntro || undefined}
+        inert={showIntro || undefined}
+      >
+        <header className="hero">
+          <div className="hero__visual" aria-hidden="true">
+            {heroCover ? (
+              <img src={heroCover} alt="" className="hero__image" />
+            ) : (
+              <div className="hero__image hero__image--fallback" />
+            )}
+            <div className="hero__veil" />
+          </div>
+          <div className="hero__copy">
+            <p className="hero__brand">Haven</p>
+            <h1 className="hero__headline">Private media studio</h1>
+            <p className="hero__support">
+              Photo and video albums, edited for the screen.
+            </p>
+            <div className="hero__controls">
+              <SearchBar value={query} onChange={setQuery} />
+            </div>
+          </div>
+        </header>
+
+        <main className="catalog">
+          <div className="catalog__toolbar">
+            <div className="catalog__toolbar-main">
+              <div className="catalog__heading-row">
+                <h2 className="catalog__heading">Index</h2>
+                <p className="catalog__count" aria-live="polite">
+                  {loadState === 'loading'
+                    ? 'Loading…'
+                    : `${filtered.length} ${filtered.length === 1 ? 'album' : 'albums'}`}
+                </p>
+              </div>
+              {allTags.length > 1 ? (
+                <TagFilter tags={allTags} active={tag} onChange={setTag} />
+              ) : null}
+            </div>
+          </div>
+
+          {loadState === 'loading' ? (
+            <div className="catalog-status" role="status">
+              <p className="catalog-status__label">Loading gallery</p>
+              <p>Finding albums…</p>
+            </div>
+          ) : null}
+
+          {loadState === 'error' ? (
+            <div className="catalog-status catalog-status--error" role="alert">
+              <p className="catalog-status__label">Gallery unavailable</p>
+              <p>{loadError || 'Could not load albums.'}</p>
+              <p className="catalog-status__hint">
+                Confirm the API is running and storage credentials are set, then refresh.
               </p>
             </div>
-            {allTags.length > 1 ? (
-              <TagFilter tags={allTags} active={tag} onChange={setTag} />
-            ) : null}
-          </div>
-        </div>
+          ) : null}
 
-        {loadState === 'loading' ? (
-          <div className="catalog-status" role="status">
-            <p className="catalog-status__label">Loading gallery</p>
-            <p>Finding albums…</p>
-          </div>
-        ) : null}
+          {loadState === 'ready' ? (
+            <AlbumGrid
+              albums={filtered}
+              onOpen={setOpenId}
+              emptyMessage={
+                albums.length === 0
+                  ? 'No albums yet. Upload media in Admin with a folder prefix (e.g. albums/japan-2024), then refresh.'
+                  : undefined
+              }
+            />
+          ) : null}
+        </main>
 
-        {loadState === 'error' ? (
-          <div className="catalog-status catalog-status--error" role="alert">
-            <p className="catalog-status__label">Gallery unavailable</p>
-            <p>{loadError || 'Could not load albums.'}</p>
-            <p className="catalog-status__hint">
-              Confirm the API is running and storage credentials are set, then refresh.
-            </p>
-          </div>
-        ) : null}
-
-        {loadState === 'ready' ? (
-          <AlbumGrid
-            albums={filtered}
-            onOpen={setOpenId}
-            emptyMessage={
-              albums.length === 0
-                ? 'No albums yet. Upload media in Admin with a folder prefix (e.g. albums/japan-2024), then refresh.'
-                : undefined
-            }
-          />
-        ) : null}
-      </main>
-
-      <footer className="footer">
-        <span>Haven</span>
-        <a className="footer__admin" href="/admin">
-          Admin
-        </a>
-      </footer>
+        <footer className="footer">
+          <span>Haven</span>
+          <a className="footer__admin" href="/admin">
+            Admin
+          </a>
+        </footer>
+      </div>
     </div>
   )
 }

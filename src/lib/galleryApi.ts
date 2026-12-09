@@ -6,6 +6,20 @@ export type AlbumSummary = Omit<Album, 'media'> & {
   mediaCount: number
 }
 
+/** Same-origin download URL (Content-Disposition: attachment via /api/download). */
+export function downloadUrlForKey(key: string): string {
+  const encoded = key
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+  return `/api/download/${encoded}`
+}
+
+export function downloadFilenameForKey(key: string): string {
+  const base = key.split('/').pop() || key
+  return base.trim() || 'download'
+}
+
 type AlbumsResponse = {
   albums: AlbumSummary[]
   mediaUrlMode?: 'public' | 'proxy'

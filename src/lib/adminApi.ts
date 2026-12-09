@@ -57,15 +57,32 @@ export function mediaKindForKey(key: string): MediaKind {
   return null
 }
 
-/** Same scheme as gallery / server: public base or /api/media/... proxy. */
-export function mediaUrlForKey(key: string, publicUrlBase?: string | null): string {
-  const encoded = key
+function encodeObjectKeyPath(key: string): string {
+  return key
     .split('/')
     .map((segment) => encodeURIComponent(segment))
     .join('/')
+}
+
+/** Same scheme as gallery / server: public base or /api/media/... proxy. */
+export function mediaUrlForKey(key: string, publicUrlBase?: string | null): string {
+  const encoded = encodeObjectKeyPath(key)
   const base = publicUrlBase?.replace(/\/+$/, '') || null
   if (base) return `${base}/${encoded}`
   return `/api/media/${encoded}`
+}
+
+/**
+ * Same-origin download URL with Content-Disposition: attachment.
+ * Works for public and proxy media modes (always goes through the API).
+ */
+export function downloadUrlForKey(key: string): string {
+  return `/api/download/${encodeObjectKeyPath(key)}`
+}
+
+export function downloadFilenameForKey(key: string): string {
+  const base = key.split('/').pop() || key
+  return base.trim() || 'download'
 }
 
 export function previewUrlForObject(
