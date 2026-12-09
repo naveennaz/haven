@@ -235,6 +235,21 @@ export function createBirthdayMusic(): BirthdayMusicHandle {
     }, waitMs)
   }
 
+  const resumeContext = async (audio: AudioContext): Promise<boolean> => {
+    try {
+      if (audio.state === 'suspended') {
+        await audio.resume()
+      }
+      // Gesture may land while a prior resume() is still pending — nudge once more.
+      if (audio.state === 'suspended') {
+        await audio.resume()
+      }
+    } catch {
+      return false
+    }
+    return audio.state === 'running'
+  }
+
   return {
     async start() {
       if (disposed) return false
@@ -242,17 +257,11 @@ export function createBirthdayMusic(): BirthdayMusicHandle {
       const audio = ensureGraph()
       if (!audio || !master) return false
 
-      try {
-        if (audio.state === 'suspended') {
-          await audio.resume()
-        }
-      } catch {
-        return false
-      }
+      const running = await resumeContext(audio)
 
       // stop/dispose may have run while resume() was awaiting
       if (disposed || epoch !== myEpoch) return false
-      if (audio.state !== 'running') return false
+      if (!running || audio.state !== 'running') return false
 
       if (!playing) {
         playing = true
@@ -261,6 +270,15 @@ export function createBirthdayMusic(): BirthdayMusicHandle {
         master.gain.setValueAtTime(master.gain.value, audio.currentTime)
         master.gain.linearRampToValueAtTime(target, audio.currentTime + 0.35)
         scheduleLoop(myEpoch)
+      } else if (!muted) {
+        // Context was suspended while loop was "playing" — restore audible gain.
+        const now = audio.currentTime
+        const target = MASTER_GAIN
+        if (master.gain.value < target * 0.5) {
+          master.gain.cancelScheduledValues(now)
+          master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), now)
+          master.gain.linearRampToValueAtTime(target, now + 0.2)
+        }
       }
       return true
     },
