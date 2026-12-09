@@ -822,6 +822,11 @@ video.lightbox__media {
   color: var(--accent);
 }
 
+/* Mobile-only bottom prev/next — hidden on desktop */
+.lightbox__mobile-nav {
+  display: none;
+}
+
 /* —— Footer —— */
 .footer {
   max-width: 1180px;
@@ -887,12 +892,59 @@ video.lightbox__media {
     gap: 0.4rem;
   }
 
+  /* Side chevrons stay for quick tap; bottom bar is the clear always-visible control */
   .lightbox__nav {
-    display: none;
+    width: 2.5rem;
+    height: 2.5rem;
+    font-size: 1.55rem;
+    background: rgba(8, 10, 13, 0.88);
+    border-color: rgba(238, 242, 246, 0.35);
+  }
+
+  .lightbox__nav--prev {
+    left: 0.4rem;
+  }
+
+  .lightbox__nav--next {
+    right: 0.4rem;
   }
 
   .lightbox__stage {
-    padding: 0.75rem;
+    padding: 0.75rem 2.75rem 0.5rem;
+    touch-action: pan-y;
+  }
+
+  .lightbox__media {
+    max-width: min(100%, calc(100vw - 5.5rem));
+    max-height: calc(100dvh - 8.5rem);
+  }
+
+  .lightbox__mobile-nav {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 0.6rem;
+    padding: 0.65rem 0.85rem calc(0.65rem + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid rgba(238, 242, 246, 0.1);
+    background: rgba(8, 10, 13, 0.85);
+  }
+
+  .lightbox__mobile-nav-btn {
+    flex: 1 1 0;
+    min-height: 2.75rem;
+    border: 1px solid rgba(238, 242, 246, 0.28);
+    border-radius: 0;
+    background: rgba(238, 242, 246, 0.08);
+    color: var(--foam);
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .lightbox__mobile-nav-btn:active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(92, 225, 230, 0.1);
   }
 
   .lightbox__caption {
