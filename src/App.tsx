@@ -10,7 +10,7 @@ import {
 } from './components/BirthdayIntro'
 import {
   fetchAlbum,
-  fetchAlbumSummaries,
+  fetchGalleryCatalog,
   type AlbumSummary,
 } from './lib/galleryApi'
 import type { Album } from './types'
@@ -22,6 +22,8 @@ function isAdminPath(): boolean {
 
 function GalleryApp() {
   const [albums, setAlbums] = useState<AlbumSummary[]>([])
+  const [heroImageUrl, setHeroImageUrl] = useState<string | null>(null)
+  const [featuredConfigured, setFeaturedConfigured] = useState(false)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>(
     'loading',
   )
@@ -54,15 +56,19 @@ function GalleryApp() {
     setLoadState('loading')
     setLoadError(null)
 
-    fetchAlbumSummaries()
-      .then((list) => {
+    fetchGalleryCatalog()
+      .then((catalog) => {
         if (cancelled) return
-        setAlbums(list)
+        setAlbums(catalog.albums)
+        setHeroImageUrl(catalog.heroImageUrl)
+        setFeaturedConfigured(catalog.featuredAlbumIds.length > 0)
         setLoadState('ready')
       })
       .catch((error: unknown) => {
         if (cancelled) return
         setAlbums([])
+        setHeroImageUrl(null)
+        setFeaturedConfigured(false)
         setLoadState('error')
         setLoadError(
           error instanceof Error ? error.message : 'Failed to load albums',
@@ -129,10 +135,7 @@ function GalleryApp() {
     })
   }, [albums, deferredQuery, tag])
 
-  const heroCover =
-    albums.find((album) => album.cover)?.cover ||
-    openAlbum?.cover ||
-    ''
+  const heroCover = heroImageUrl || ''
 
   if (openId) {
     return (
@@ -239,7 +242,9 @@ function GalleryApp() {
               onOpen={setOpenId}
               emptyMessage={
                 albums.length === 0
-                  ? 'No albums yet. Upload media in Admin with a folder prefix (e.g. albums/japan-2024), then refresh.'
+                  ? featuredConfigured
+                    ? 'Featured albums are configured, but none of those folders have media yet. Check album ids in Admin or upload into those prefixes.'
+                    : 'No featured albums yet. In Admin, open a folder and mark it Featured, then refresh.'
                   : undefined
               }
             />

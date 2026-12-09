@@ -6,7 +6,7 @@ import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import {
   getGalleryAlbum,
-  listGalleryAlbums,
+  listFeaturedGalleryAlbums,
   toAlbumSummary,
 } from './albums.ts'
 import {
@@ -20,6 +20,13 @@ import {
   getConfigStatus,
   getR2ConfigStatus,
 } from './env.ts'
+import {
+  HAVEN_META_KEY,
+  heroImageUrlFromMeta,
+  normalizeHavenMeta,
+  readHavenMeta,
+  writeHavenMeta,
+} from './meta.ts'
 import {
   deleteObject,
   deletePrefix,
@@ -74,18 +81,59 @@ app.get('/api/health', (_req, res) => {
   })
 })
 
-/** Public gallery: albums inferred from R2 object key prefixes. */
+/**
+ * Public gallery: featured albums only (from `.haven/meta.json`) plus hero URL.
+ * Empty featuredAlbumIds → empty list (not a silent dump of every folder).
+ */
 app.get('/api/albums', async (_req, res) => {
   if (!requireR2(res)) return
 
   try {
-    const albums = await listGalleryAlbums()
+    const { albums, meta } = await listFeaturedGalleryAlbums()
     res.json({
       albums: albums.map(toAlbumSummary),
+      heroImageKey: meta.heroImageKey,
+      heroImageUrl: heroImageUrlFromMeta(meta),
+      featuredAlbumIds: meta.featuredAlbumIds,
       mediaUrlMode: getR2ConfigStatus().publicUrlBase ? 'public' : 'proxy',
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'List albums failed'
+    res.status(500).json({ error: message })
+  }
+})
+
+/** Admin: read gallery meta (featured albums + hero image key). */
+app.get('/api/meta', requireAdmin, async (_req, res) => {
+  if (!requireR2(res)) return
+
+  try {
+    const meta = await readHavenMeta()
+    res.json({
+      meta,
+      key: HAVEN_META_KEY,
+      heroImageUrl: heroImageUrlFromMeta(meta),
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Read meta failed'
+    res.status(500).json({ error: message })
+  }
+})
+
+/** Admin: write gallery meta (full replace of featured + hero fields). */
+app.put('/api/meta', requireAdmin, async (req, res) => {
+  if (!requireR2(res)) return
+
+  try {
+    const meta = await writeHavenMeta(normalizeHavenMeta(req.body))
+    res.json({
+      ok: true,
+      meta,
+      key: HAVEN_META_KEY,
+      heroImageUrl: heroImageUrlFromMeta(meta),
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Write meta failed'
     res.status(500).json({ error: message })
   }
 })

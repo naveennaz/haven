@@ -8,11 +8,13 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 import {
+  albumIdFromFolderPrefix,
   clearStoredSessionToken,
   deleteBucketObject,
   deleteBucketPrefix,
   downloadFilenameForKey,
   downloadUrlForKey,
+  fetchHavenMeta,
   fetchHealth,
   formatBytes,
   getStoredSessionToken,
@@ -21,8 +23,10 @@ import {
   logoutAdmin,
   mediaKindForKey,
   previewUrlForObject,
+  saveHavenMeta,
   setStoredSessionToken,
   uploadFileToR2,
+  type HavenMeta,
   type HealthResponse,
   type ListedObject,
   type MediaKind,
@@ -174,6 +178,14 @@ export function AdminPanel() {
   const [uploadError, setUploadError] = useState('')
   const [uploadComplete, setUploadComplete] = useState(false)
   const [preview, setPreview] = useState<PreviewState | null>(null)
+  const [galleryMeta, setGalleryMeta] = useState<HavenMeta>({
+    heroImageKey: null,
+    featuredAlbumIds: [],
+  })
+  const [metaKey, setMetaKey] = useState('.haven/meta.json')
+  const [metaError, setMetaError] = useState('')
+  const [metaSaving, setMetaSaving] = useState(false)
+  const [metaLoaded, setMetaLoaded] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const fileInputId = useId()
   const folderInputId = useId()
@@ -346,7 +358,62 @@ export function AdminPanel() {
     setUploadError('')
     setUploadComplete(false)
     setDragging(false)
+    setGalleryMeta({ heroImageKey: null, featuredAlbumIds: [] })
+    setMetaError('')
+    setMetaSaving(false)
+    setMetaLoaded(false)
     if (current) void logoutAdmin(current)
+  }
+
+  async function persistGalleryMeta(next: HavenMeta) {
+    if (!sessionToken) return
+    setMetaSaving(true)
+    setMetaError('')
+    try {
+      const result = await saveHavenMeta(sessionToken, next)
+      setGalleryMeta(result.meta)
+      setMetaKey(result.key)
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to save gallery settings'
+      setMetaError(message)
+      if (message.toLowerCase().includes('unauthorized')) {
+        onLogout()
+        setAuthError('Session expired. Sign in again.')
+      }
+      throw error
+    } finally {
+      setMetaSaving(false)
+    }
+  }
+
+  async function toggleFeaturedAlbum(albumId: string) {
+    const id = albumId.trim().replace(/^\/+|\/+$/g, '')
+    if (!id) return
+    const featured = galleryMeta.featuredAlbumIds.includes(id)
+    const featuredAlbumIds = featured
+      ? galleryMeta.featuredAlbumIds.filter((entry) => entry !== id)
+      : [...galleryMeta.featuredAlbumIds, id]
+    await persistGalleryMeta({
+      ...galleryMeta,
+      featuredAlbumIds,
+    })
+  }
+
+  async function setHeroImage(key: string) {
+    const cleaned = key.trim().replace(/^\/+/, '')
+    if (!cleaned) return
+    await persistGalleryMeta({
+      ...galleryMeta,
+      heroImageKey: cleaned,
+    })
+  }
+
+  async function clearHeroImage() {
+    await persistGalleryMeta({
+      ...galleryMeta,
+      heroImageKey: null,
+    })
   }
 
   function openPreview(object: ListedObject, trigger?: HTMLElement | null) {
@@ -401,12 +468,21 @@ export function AdminPanel() {
     let cancelled = false
     setListing(true)
     setListError('')
-    listBucketObjects(sessionToken, { prefix: '' })
-      .then((result) => {
+    setMetaError('')
+    setMetaLoaded(false)
+
+    Promise.all([
+      listBucketObjects(sessionToken, { prefix: '' }),
+      fetchHavenMeta(sessionToken),
+    ])
+      .then(([result, metaResult]) => {
         if (cancelled) return
         setPrefixes(result.prefixes)
         setObjects(result.objects)
         setListPrefix('')
+        setGalleryMeta(metaResult.meta)
+        setMetaKey(metaResult.key)
+        setMetaLoaded(true)
       })
       .catch((error: unknown) => {
         if (cancelled) return
@@ -796,16 +872,29 @@ export function AdminPanel() {
   }
 
   const browseRows: BrowseRow[] = [
-    ...prefixes.map((folderPrefix) => ({
-      kind: 'folder' as const,
-      prefix: folderPrefix,
-      name: folderNameFromPrefix(folderPrefix, listPrefix),
-    })),
-    ...objects.map((object) => ({
-      kind: 'file' as const,
-      object,
-    })),
+    ...prefixes
+      .filter((folderPrefix) => {
+        const id = albumIdFromFolderPrefix(folderPrefix)
+        return id !== '.haven'
+      })
+      .map((folderPrefix) => ({
+        kind: 'folder' as const,
+        prefix: folderPrefix,
+        name: folderNameFromPrefix(folderPrefix, listPrefix),
+      })),
+    ...objects
+      .filter((object) => !object.key.replace(/^\/+/, '').startsWith('.haven/'))
+      .map((object) => ({
+        kind: 'file' as const,
+        object,
+      })),
   ]
+  const currentAlbumId = listPrefix
+    ? albumIdFromFolderPrefix(listPrefix)
+    : ''
+  const currentAlbumFeatured = Boolean(
+    currentAlbumId && galleryMeta.featuredAlbumIds.includes(currentAlbumId),
+  )
   const crumbSegments = breadcrumbSegments(listPrefix)
   const objectsTotalPages = Math.max(
     1,
@@ -882,6 +971,74 @@ export function AdminPanel() {
             {authError}
           </div>
         )}
+
+        <section className="admin__panel" aria-labelledby="gallery-meta-heading">
+          <div className="admin__panel-head">
+            <h2 id="gallery-meta-heading">Public gallery</h2>
+          </div>
+          <p className="admin__meta-copy">
+            Only featured albums appear on the home page. Set a hero image for
+            the public landing background. Settings save to{' '}
+            <code>{metaKey}</code>.
+          </p>
+          <div className="admin__meta-summary">
+            <p>
+              Featured:{' '}
+              {galleryMeta.featuredAlbumIds.length === 0
+                ? 'none (home shows empty featured state)'
+                : galleryMeta.featuredAlbumIds.join(', ')}
+            </p>
+            <p>
+              Hero:{' '}
+              {galleryMeta.heroImageKey ? (
+                <code>{galleryMeta.heroImageKey}</code>
+              ) : (
+                'not set'
+              )}
+            </p>
+          </div>
+          <div className="admin__meta-actions">
+            {currentAlbumId ? (
+              <button
+                type="button"
+                className={
+                  currentAlbumFeatured
+                    ? 'admin__btn admin__btn--primary admin__btn--compact'
+                    : 'admin__btn admin__btn--compact'
+                }
+                disabled={
+                  metaSaving ||
+                  !metaLoaded ||
+                  Boolean(health && !health.r2Configured)
+                }
+                onClick={() => void toggleFeaturedAlbum(currentAlbumId)}
+              >
+                {currentAlbumFeatured
+                  ? `Unfeature ${currentAlbumId}`
+                  : `Feature ${currentAlbumId}`}
+              </button>
+            ) : null}
+            {galleryMeta.heroImageKey ? (
+              <button
+                type="button"
+                className="admin__btn admin__btn--ghost admin__btn--compact"
+                disabled={
+                  metaSaving ||
+                  !metaLoaded ||
+                  Boolean(health && !health.r2Configured)
+                }
+                onClick={() => void clearHeroImage()}
+              >
+                Clear hero
+              </button>
+            ) : null}
+          </div>
+          {metaError ? (
+            <p className="admin__error" role="alert">
+              {metaError}
+            </p>
+          ) : null}
+        </section>
 
         <section className="admin__panel" aria-labelledby="objects-heading">
           <div className="admin__panel-head">
@@ -981,6 +1138,9 @@ export function AdminPanel() {
                 <tbody>
                   {pageRows.map((row) => {
                     if (row.kind === 'folder') {
+                      const folderAlbumId = albumIdFromFolderPrefix(row.prefix)
+                      const folderFeatured =
+                        galleryMeta.featuredAlbumIds.includes(folderAlbumId)
                       return (
                         <tr key={`folder:${row.prefix}`} className="admin__row--folder">
                           <td className="admin__td-preview">
@@ -1004,6 +1164,11 @@ export function AdminPanel() {
                             >
                               {row.name}/
                             </button>
+                            {folderFeatured ? (
+                              <span className="admin__badge admin__badge--featured">
+                                Featured
+                              </span>
+                            ) : null}
                           </td>
                           <td className="admin__td-size">—</td>
                           <td className="admin__td-modified">—</td>
@@ -1015,6 +1180,29 @@ export function AdminPanel() {
                                 onClick={() => enterFolder(row.prefix)}
                               >
                                 Open
+                              </button>
+                              <button
+                                type="button"
+                                className={
+                                  folderFeatured
+                                    ? 'admin__btn admin__btn--primary admin__btn--compact'
+                                    : 'admin__btn admin__btn--compact'
+                                }
+                                disabled={
+                                  metaSaving ||
+                                  !metaLoaded ||
+                                  Boolean(health && !health.r2Configured)
+                                }
+                                onClick={() =>
+                                  void toggleFeaturedAlbum(folderAlbumId)
+                                }
+                                title={
+                                  folderFeatured
+                                    ? `Remove ${folderAlbumId} from featured`
+                                    : `Show ${folderAlbumId} on the public home page`
+                                }
+                              >
+                                {folderFeatured ? 'Unfeature' : 'Feature'}
                               </button>
                               <button
                                 type="button"
@@ -1077,6 +1265,7 @@ export function AdminPanel() {
                     )
                     const displayName =
                       object.key.slice(listPrefix.length) || object.key
+                    const isHero = galleryMeta.heroImageKey === object.key
                     return (
                       <tr key={object.key}>
                         <td className="admin__td-preview">
@@ -1128,6 +1317,11 @@ export function AdminPanel() {
                         </td>
                         <td className="admin__td-key">
                           <code title={object.key}>{displayName}</code>
+                          {isHero ? (
+                            <span className="admin__badge admin__badge--hero">
+                              Hero
+                            </span>
+                          ) : null}
                         </td>
                         <td className="admin__td-size">{formatBytes(object.size)}</td>
                         <td className="admin__td-modified">
@@ -1164,6 +1358,26 @@ export function AdminPanel() {
                                 </svg>
                               </button>
                             )}
+                            {kind === 'image' ? (
+                              <button
+                                type="button"
+                                className={
+                                  isHero
+                                    ? 'admin__btn admin__btn--primary admin__btn--compact'
+                                    : 'admin__btn admin__btn--compact'
+                                }
+                                disabled={
+                                  metaSaving ||
+                                  !metaLoaded ||
+                                  Boolean(health && !health.r2Configured) ||
+                                  isHero
+                                }
+                                onClick={() => void setHeroImage(object.key)}
+                                title="Use this image as the public home hero"
+                              >
+                                {isHero ? 'Hero' : 'Set as hero'}
+                              </button>
+                            ) : null}
                             <a
                               className="admin__btn admin__btn--icon"
                               href={downloadUrlForKey(object.key)}
@@ -1367,6 +1581,27 @@ export function AdminPanel() {
               )}
             </div>
             <div className="admin__modal-footer">
+              {preview.kind === 'image' ? (
+                <button
+                  type="button"
+                  className={
+                    galleryMeta.heroImageKey === preview.key
+                      ? 'admin__btn admin__btn--primary'
+                      : 'admin__btn'
+                  }
+                  disabled={
+                    metaSaving ||
+                    !metaLoaded ||
+                    Boolean(health && !health.r2Configured) ||
+                    galleryMeta.heroImageKey === preview.key
+                  }
+                  onClick={() => void setHeroImage(preview.key)}
+                >
+                  {galleryMeta.heroImageKey === preview.key
+                    ? 'Current hero'
+                    : 'Set as hero'}
+                </button>
+              ) : null}
               <a
                 className="admin__btn"
                 href={preview.url}

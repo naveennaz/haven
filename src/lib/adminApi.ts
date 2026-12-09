@@ -279,6 +279,91 @@ export async function deleteBucketPrefix(
   }
 }
 
+export type HavenMeta = {
+  heroImageKey: string | null
+  featuredAlbumIds: string[]
+}
+
+export type HavenMetaResponse = {
+  meta: HavenMeta
+  key: string
+  heroImageUrl: string | null
+}
+
+export async function fetchHavenMeta(token: string): Promise<HavenMetaResponse> {
+  const res = await fetch('/api/meta', {
+    headers: authHeaders(token),
+  })
+  if (!res.ok) {
+    throw new Error(await parseError(res))
+  }
+  const data = (await res.json()) as Partial<HavenMetaResponse>
+  const meta = data.meta
+  return {
+    key: data.key || '.haven/meta.json',
+    heroImageUrl:
+      typeof data.heroImageUrl === 'string' && data.heroImageUrl
+        ? data.heroImageUrl
+        : null,
+    meta: {
+      heroImageKey:
+        typeof meta?.heroImageKey === 'string' && meta.heroImageKey
+          ? meta.heroImageKey
+          : null,
+      featuredAlbumIds: Array.isArray(meta?.featuredAlbumIds)
+        ? meta.featuredAlbumIds.filter(
+            (id): id is string => typeof id === 'string' && Boolean(id.trim()),
+          )
+        : [],
+    },
+  }
+}
+
+export async function saveHavenMeta(
+  token: string,
+  meta: HavenMeta,
+): Promise<HavenMetaResponse> {
+  const res = await fetch('/api/meta', {
+    method: 'PUT',
+    headers: {
+      ...authHeaders(token),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      heroImageKey: meta.heroImageKey,
+      featuredAlbumIds: meta.featuredAlbumIds,
+    }),
+  })
+  if (!res.ok) {
+    throw new Error(await parseError(res))
+  }
+  const data = (await res.json()) as Partial<HavenMetaResponse> & { ok?: boolean }
+  const saved = data.meta
+  return {
+    key: data.key || '.haven/meta.json',
+    heroImageUrl:
+      typeof data.heroImageUrl === 'string' && data.heroImageUrl
+        ? data.heroImageUrl
+        : null,
+    meta: {
+      heroImageKey:
+        typeof saved?.heroImageKey === 'string' && saved.heroImageKey
+          ? saved.heroImageKey
+          : null,
+      featuredAlbumIds: Array.isArray(saved?.featuredAlbumIds)
+        ? saved.featuredAlbumIds.filter(
+            (id): id is string => typeof id === 'string' && Boolean(id.trim()),
+          )
+        : [],
+    },
+  }
+}
+
+/** Album id for a browse folder prefix (`albums/japan-2024/` → `albums/japan-2024`). */
+export function albumIdFromFolderPrefix(folderPrefix: string): string {
+  return folderPrefix.replace(/^\/+|\/+$/g, '')
+}
+
 export type UploadProgressEvent = {
   loaded: number
   total: number

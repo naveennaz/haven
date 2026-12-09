@@ -54,9 +54,32 @@ albums/{album-slug}/nested/video.mp4
 - Title is inferred from the last folder segment (`japan-2024` → `Japan 2024`).
 - Photo/video counts come from object extensions (images: jpg/png/webp/…, videos: mp4/webm/mov/…).
 - Cover is the newest image in the album (by `LastModified`). Video-only albums use a UI placeholder until an image exists.
-- No sidecar JSON is required. Tags / location / long descriptions are empty for now.
+- Tags / location / long descriptions are empty for now.
 
-If the bucket has no media objects, the home page shows an **empty state** (not mock Picsum data).
+### Featured albums & hero image
+
+The public home page shows **only featured albums** and uses a **selected hero image**. Choices are stored in R2 at `.haven/meta.json`:
+
+```json
+{
+  "heroImageKey": "albums/japan-2024/tokyo.jpg",
+  "featuredAlbumIds": ["albums/japan-2024", "Screenshots"]
+}
+```
+
+- `featuredAlbumIds` must match album ids from the convention above (folder prefix without a trailing slash).
+- `heroImageKey` is an object key in the bucket (usually an image). The API returns a viewable `heroImageUrl` (public base or `/api/media/…`).
+- If `featuredAlbumIds` is missing or empty, the home page shows an empty featured state (it does **not** silently list every folder).
+
+**Admin how-to**
+
+1. Open `/admin` and sign in.
+2. In **Bucket objects**, open the album folder (e.g. `albums` → `japan-2024`).
+3. Click **Feature** on that folder row (or use **Feature …** in the **Public gallery** panel while inside the folder).
+4. On any image row (or in the View modal), click **Set as hero**.
+5. Refresh `/` — the hero background and album grid use those settings.
+
+Settings are also editable via authenticated `GET` / `PUT /api/meta`.
 
 ## Media URLs: public base vs proxy
 
@@ -202,8 +225,9 @@ After deploy: `http://<host>:8084/`, `/admin`, and `/api/health`.
 2. Open `/admin` and sign in.
 3. Set **key prefix / album folder** to e.g. `albums/japan-2024`.
 4. Choose files or a folder, upload, then confirm keys in **Bucket objects**.
-5. Open the home page (`/`) — `GET /api/albums` lists the new album; open it to browse media in the lightbox.
-6. Refresh the home page after more uploads.
+5. In Admin, **Feature** the album folder and optionally **Set as hero** on an image.
+6. Open the home page (`/`) — `GET /api/albums` lists featured albums only; open one to browse media in the lightbox.
+7. Refresh the home page after more uploads or meta changes.
 
 If credentials are missing, admin shows a configure message instead of crashing. `GET /api/health` reports which env vars are still empty (no secrets are returned).
 
@@ -211,11 +235,11 @@ If credentials are missing, admin shows a configure message instead of crashing.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/albums` | None | List albums (summaries: title, cover, counts) |
+| `GET` | `/api/albums` | None | Featured albums only + `heroImageUrl` / `featuredAlbumIds` from `.haven/meta.json` |
 | `GET` | `/api/albums/*id` | None | Album detail + media items (`id` is the prefix, e.g. `albums/japan-2024`) |
 | `GET` | `/api/media/*key` | None | Stream object bytes from R2 (used when `R2_PUBLIC_URL_BASE` is empty) |
 
-Admin-only routes remain: `POST /api/login`, `POST /api/logout`, `GET /api/status`, `GET /api/objects`, `PUT /api/upload`.
+Admin-only routes remain: `POST /api/login`, `POST /api/logout`, `GET /api/status`, `GET /api/objects`, `GET /api/meta`, `PUT /api/meta`, `PUT /api/upload`.
 
 ## Authentication flow (admin only)
 
@@ -241,13 +265,14 @@ Browser (/admin)    --POST /api/login --> session --> /api/upload|objects --> R2
 
 ## Features
 
+- Featured-only public album grid + selectable hero image (via `.haven/meta.json`)
 - R2-backed album cover grid with photo/video counts
 - Album detail with responsive masonry-style media grid
 - Lightbox viewer for images and playable videos (keyboard: ←/→, Esc)
 - Search across title, tags, location, and date (when present)
 - Tag filter chips (when albums have tags)
 - Loading / empty / error states for the public gallery
-- Admin R2 uploader (multi-file, folder, progress, listing)
+- Admin R2 uploader (multi-file, folder, progress, listing) + Feature / Set as hero controls
 
 ## Visual direction
 

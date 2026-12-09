@@ -1,5 +1,10 @@
 import { getR2ConfigStatus } from './env.ts'
 import {
+  isHavenMetaKey,
+  readHavenMeta,
+  type HavenMeta,
+} from './meta.ts'
+import {
   listAllObjects,
   mediaUrlForKey,
   type ListedObject,
@@ -143,6 +148,7 @@ function buildAlbumsFromObjects(objects: ListedObject[]): GalleryAlbum[] {
 
   for (const object of objects) {
     if (!object.key || object.key.endsWith('/')) continue
+    if (isHavenMetaKey(object.key)) continue
     const type = mediaTypeForKey(object.key)
     if (!type) continue
 
@@ -190,6 +196,25 @@ function buildAlbumsFromObjects(objects: ListedObject[]): GalleryAlbum[] {
 export async function listGalleryAlbums(): Promise<GalleryAlbum[]> {
   const { objects } = await listAllObjects()
   return buildAlbumsFromObjects(objects)
+}
+
+/** Public home catalog: only albums listed in meta.featuredAlbumIds (order preserved). */
+export async function listFeaturedGalleryAlbums(
+  meta?: HavenMeta,
+): Promise<{ albums: GalleryAlbum[]; meta: HavenMeta }> {
+  const resolvedMeta = meta ?? (await readHavenMeta())
+  const featuredIds = resolvedMeta.featuredAlbumIds
+  if (featuredIds.length === 0) {
+    return { albums: [], meta: resolvedMeta }
+  }
+
+  const all = await listGalleryAlbums()
+  const byId = new Map(all.map((album) => [album.id, album]))
+  const albums = featuredIds
+    .map((id) => byId.get(id))
+    .filter((album): album is GalleryAlbum => Boolean(album))
+
+  return { albums, meta: resolvedMeta }
 }
 
 export async function getGalleryAlbum(

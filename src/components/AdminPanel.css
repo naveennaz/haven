@@ -705,9 +705,68 @@
 
 .admin__th-actions,
 .admin__table-actions {
-  width: 10.5rem;
+  width: 16.5rem;
   white-space: nowrap;
   vertical-align: middle;
+}
+
+.admin__meta-copy {
+  margin: 0 0 0.85rem;
+  color: var(--mist);
+  line-height: 1.45;
+  font-size: 0.95rem;
+}
+
+.admin__meta-copy code {
+  font-size: 0.88em;
+}
+
+.admin__meta-summary {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.85rem;
+  color: var(--foam);
+  font-size: 0.92rem;
+}
+
+.admin__meta-summary p {
+  margin: 0;
+}
+
+.admin__meta-summary code {
+  overflow-wrap: anywhere;
+}
+
+.admin__meta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.admin__badge {
+  display: inline-block;
+  margin-left: 0.55rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.admin__badge--featured {
+  color: var(--accent);
+  border-color: rgba(62, 207, 187, 0.45);
+  background: rgba(62, 207, 187, 0.12);
+}
+
+.admin__badge--hero {
+  color: var(--warm);
+  border-color: color-mix(in srgb, var(--warm) 45%, transparent);
+  background: color-mix(in srgb, var(--warm) 14%, transparent);
 }
 
 .admin__table-actions-inner {
