@@ -22,6 +22,7 @@ import {
 } from './env.ts'
 import {
   deleteObject,
+  deletePrefix,
   getObject,
   listObjects,
   normalizeObjectKey,
@@ -278,6 +279,32 @@ app.delete('/api/objects/*key', requireAdmin, async (req, res) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Delete failed'
     res.status(500).json({ error: message })
+  }
+})
+
+/** Delete all objects under a folder prefix (ListObjectsV2 + batched DeleteObjects). */
+app.delete('/api/prefixes', requireAdmin, async (req, res) => {
+  if (!requireR2(res)) return
+
+  const raw =
+    typeof req.body?.prefix === 'string'
+      ? req.body.prefix
+      : typeof req.query.prefix === 'string'
+        ? req.query.prefix
+        : ''
+
+  if (!raw.trim() || raw.includes('..')) {
+    res.status(400).json({ error: 'Invalid prefix' })
+    return
+  }
+
+  try {
+    const result = await deletePrefix({ prefix: raw })
+    res.json({ ok: true, prefix: result.prefix, deleted: result.deleted })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Delete failed'
+    const status = message === 'Prefix is required' ? 400 : 500
+    res.status(status).json({ error: message })
   }
 })
 

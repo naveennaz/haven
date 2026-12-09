@@ -1,5 +1,6 @@
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -211,4 +212,78 @@ export async function deleteObject(options: {
   )
 
   return { key }
+}
+
+/** Ensure a non-empty folder prefix ends with `/` so sibling keys are not matched. */
+export function normalizeDeletePrefix(raw: string): string {
+  const cleaned = raw
+    .replace(/\\/g, '/')
+    .replace(/^\/+/, '')
+    .replace(/\.\.(\/|$)/g, '')
+  if (!cleaned || cleaned === '/') {
+    throw new Error('Prefix is required')
+  }
+  return cleaned.endsWith('/') ? cleaned : `${cleaned}/`
+}
+
+const DELETE_OBJECTS_BATCH_SIZE = 1000
+
+/**
+ * Delete every object under a prefix (folder), including zero-byte markers.
+ * Uses ListObjectsV2 (no delimiter) + batched DeleteObjects.
+ */
+export async function deletePrefix(options: {
+  prefix: string
+}): Promise<{ prefix: string; deleted: number }> {
+  const prefix = normalizeDeletePrefix(options.prefix)
+  const bucket = getBucket()
+  const client = getS3Client()
+  let deleted = 0
+  let continuationToken: string | undefined
+
+  do {
+    const listed = await client.send(
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+        MaxKeys: DELETE_OBJECTS_BATCH_SIZE,
+      }),
+    )
+
+    const keys = (listed.Contents ?? [])
+      .map((item) => item.Key)
+      .filter((key): key is string => Boolean(key))
+
+    for (let i = 0; i < keys.length; i += DELETE_OBJECTS_BATCH_SIZE) {
+      const chunk = keys.slice(i, i + DELETE_OBJECTS_BATCH_SIZE)
+      if (chunk.length === 0) continue
+
+      const result = await client.send(
+        new DeleteObjectsCommand({
+          Bucket: bucket,
+          Delete: {
+            Objects: chunk.map((Key) => ({ Key })),
+            Quiet: true,
+          },
+        }),
+      )
+
+      if (result.Errors?.length) {
+        const first = result.Errors[0]
+        throw new Error(
+          first?.Message ||
+            `Failed to delete object ${first?.Key || 'under prefix'}`,
+        )
+      }
+
+      deleted += chunk.length
+    }
+
+    continuationToken = listed.IsTruncated
+      ? listed.NextContinuationToken || undefined
+      : undefined
+  } while (continuationToken)
+
+  return { prefix, deleted }
 }

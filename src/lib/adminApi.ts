@@ -240,6 +240,28 @@ export async function deleteBucketObject(
   return { key: data.key || key }
 }
 
+export async function deleteBucketPrefix(
+  token: string,
+  prefix: string,
+): Promise<{ prefix: string; deleted: number }> {
+  const res = await fetch('/api/prefixes', {
+    method: 'DELETE',
+    headers: {
+      ...authHeaders(token),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ prefix }),
+  })
+  if (!res.ok) {
+    throw new Error(await parseError(res))
+  }
+  const data = (await res.json()) as { prefix?: string; deleted?: number }
+  return {
+    prefix: data.prefix || prefix,
+    deleted: typeof data.deleted === 'number' ? data.deleted : 0,
+  }
+}
+
 export type UploadProgressEvent = {
   loaded: number
   total: number

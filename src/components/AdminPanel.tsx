@@ -10,6 +10,7 @@ import {
 import {
   clearStoredSessionToken,
   deleteBucketObject,
+  deleteBucketPrefix,
   fetchHealth,
   formatBytes,
   getStoredSessionToken,
@@ -49,6 +50,10 @@ const PAGINATION_PAGE_WINDOW = 5
 type BrowseRow =
   | { kind: 'folder'; prefix: string; name: string }
   | { kind: 'file'; object: ListedObject }
+
+type DeleteTarget =
+  | { kind: 'object'; key: string }
+  | { kind: 'folder'; prefix: string; name: string }
 
 /** Zero-based page indexes centered on `currentPage`, capped at `windowSize`. */
 function visiblePageIndexes(
@@ -160,7 +165,7 @@ export function AdminPanel() {
   const [listing, setListing] = useState(false)
   const [deletingKey, setDeletingKey] = useState('')
   const [deleteError, setDeleteError] = useState('')
-  const [deleteTarget, setDeleteTarget] = useState<ListedObject | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [dragging, setDragging] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -586,12 +591,15 @@ export function AdminPanel() {
     setItems([])
   }
 
-  function openDeleteModal(object: ListedObject, trigger?: HTMLElement | null) {
+  function openDeleteModal(
+    target: DeleteTarget,
+    trigger?: HTMLElement | null,
+  ) {
     if (deletingKey) return
     setDeleteError('')
     deleteTriggerRef.current =
       trigger || (document.activeElement as HTMLElement | null)
-    setDeleteTarget(object)
+    setDeleteTarget(target)
   }
 
   function closeDeleteModal() {
@@ -643,18 +651,46 @@ export function AdminPanel() {
   async function confirmDeleteObject() {
     if (!sessionToken || !deleteTarget || deletingKey) return
 
-    const object = deleteTarget
-    setDeletingKey(object.key)
+    const target = deleteTarget
+    const deletingId =
+      target.kind === 'folder' ? target.prefix : target.key
+    setDeletingKey(deletingId)
     setDeleteError('')
     try {
-      await deleteBucketObject(sessionToken, object.key)
-      setObjects((prev) => prev.filter((item) => item.key !== object.key))
-      setDeleteTarget(null)
-      deleteTriggerRef.current = null
-      await refreshObjects()
+      if (target.kind === 'folder') {
+        const deletedPrefix = normalizeBrowsePrefix(target.prefix)
+        await deleteBucketPrefix(sessionToken, deletedPrefix)
+        setDeleteTarget(null)
+        deleteTriggerRef.current = null
+        const current = normalizeBrowsePrefix(listPrefix)
+        if (
+          current === deletedPrefix ||
+          (deletedPrefix && current.startsWith(deletedPrefix))
+        ) {
+          enterFolder(parentBrowsePrefix(deletedPrefix))
+        } else {
+          setPrefixes((prev) =>
+            prev.filter(
+              (folderPrefix) =>
+                normalizeBrowsePrefix(folderPrefix) !== deletedPrefix,
+            ),
+          )
+          await refreshObjects()
+        }
+      } else {
+        await deleteBucketObject(sessionToken, target.key)
+        setObjects((prev) => prev.filter((item) => item.key !== target.key))
+        setDeleteTarget(null)
+        deleteTriggerRef.current = null
+        await refreshObjects()
+      }
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : 'Failed to delete object'
+        error instanceof Error
+          ? error.message
+          : target.kind === 'folder'
+            ? 'Failed to delete folder'
+            : 'Failed to delete object'
       setDeleteError(message)
       if (message.toLowerCase().includes('unauthorized')) {
         onLogout()
@@ -978,6 +1014,53 @@ export function AdminPanel() {
                               >
                                 Open
                               </button>
+                              <button
+                                type="button"
+                                className="admin__btn admin__btn--danger admin__btn--icon"
+                                onClick={(event) =>
+                                  openDeleteModal(
+                                    {
+                                      kind: 'folder',
+                                      prefix: row.prefix,
+                                      name: row.name,
+                                    },
+                                    event.currentTarget,
+                                  )
+                                }
+                                disabled={
+                                  Boolean(deletingKey) ||
+                                  Boolean(health && !health.r2Configured)
+                                }
+                                aria-label={
+                                  deletingKey === row.prefix
+                                    ? `Deleting folder ${row.name}`
+                                    : `Delete folder ${row.name}`
+                                }
+                                aria-busy={deletingKey === row.prefix}
+                                title={
+                                  deletingKey === row.prefix
+                                    ? 'Deleting…'
+                                    : 'Delete folder'
+                                }
+                              >
+                                <svg
+                                  className="admin__btn-icon"
+                                  viewBox="0 0 24 24"
+                                  width="18"
+                                  height="18"
+                                  aria-hidden="true"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <path d="M3 6h18" />
+                                  <path d="M8 6V4h8v2" />
+                                  <path d="M19 6l-1 14H6L5 6" />
+                                  <path d="M10 11v6M14 11v6" />
+                                </svg>
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1083,7 +1166,10 @@ export function AdminPanel() {
                               type="button"
                               className="admin__btn admin__btn--danger admin__btn--icon"
                               onClick={(event) =>
-                                openDeleteModal(object, event.currentTarget)
+                                openDeleteModal(
+                                  { kind: 'object', key: object.key },
+                                  event.currentTarget,
+                                )
                               }
                               disabled={
                                 Boolean(deletingKey) ||
@@ -1292,13 +1378,28 @@ export function AdminPanel() {
           >
             <div className="admin__modal-head">
               <div>
-                <p className="admin__eyebrow">Delete object</p>
+                <p className="admin__eyebrow">
+                  {deleteTarget.kind === 'folder'
+                    ? 'Delete folder'
+                    : 'Delete object'}
+                </p>
                 <h2 id="delete-dialog-title" className="admin__modal-title">
                   Confirm delete
                 </h2>
                 <p id="delete-dialog-desc" className="admin__modal-copy">
-                  Delete <code>{deleteTarget.key}</code> from the bucket? This
-                  cannot be undone.
+                  {deleteTarget.kind === 'folder' ? (
+                    <>
+                      Delete folder <code>{deleteTarget.name}/</code> (
+                      <code>{deleteTarget.prefix}</code>) from the bucket? All
+                      objects under this prefix will be removed. This cannot be
+                      undone.
+                    </>
+                  ) : (
+                    <>
+                      Delete <code>{deleteTarget.key}</code> from the bucket?
+                      This cannot be undone.
+                    </>
+                  )}
                 </p>
               </div>
             </div>

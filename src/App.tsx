@@ -156,9 +156,9 @@ function GalleryApp() {
         </div>
         <div className="hero__copy">
           <p className="hero__brand">Haven</p>
-          <h1 className="hero__headline">Personal albums, quietly kept</h1>
+          <h1 className="hero__headline">Private media studio</h1>
           <p className="hero__support">
-            Browse photos and videos in a calm, spacious gallery.
+            Photo and video albums, edited for the screen.
           </p>
           <div className="hero__controls">
             <SearchBar value={query} onChange={setQuery} />
@@ -169,16 +169,18 @@ function GalleryApp() {
       <main className="catalog">
         <div className="catalog__toolbar">
           <div className="catalog__toolbar-main">
-            <h2 className="catalog__heading">Albums</h2>
+            <div className="catalog__heading-row">
+              <h2 className="catalog__heading">Index</h2>
+              <p className="catalog__count" aria-live="polite">
+                {loadState === 'loading'
+                  ? 'Loading…'
+                  : `${filtered.length} ${filtered.length === 1 ? 'album' : 'albums'}`}
+              </p>
+            </div>
             {allTags.length > 1 ? (
               <TagFilter tags={allTags} active={tag} onChange={setTag} />
             ) : null}
           </div>
-          <p className="catalog__count" aria-live="polite">
-            {loadState === 'loading'
-              ? 'Loading…'
-              : `${filtered.length} ${filtered.length === 1 ? 'album' : 'albums'}`}
-          </p>
         </div>
 
         {loadState === 'loading' ? (

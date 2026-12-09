@@ -38,7 +38,7 @@ export function AlbumGrid({
         return (
           <li
             key={album.id}
-            style={{ animationDelay: `${Math.min(index, 12) * 45}ms` }}
+            style={{ animationDelay: `${Math.min(index, 12) * 40}ms` }}
           >
             <button
               type="button"
@@ -58,28 +58,28 @@ export function AlbumGrid({
                 ) : (
                   <div className="album-tile__placeholder" aria-hidden="true" />
                 )}
-                <div className="album-tile__overlay">
-                  <h2 className="album-tile__title">{album.title}</h2>
-                  {metaBits.length > 0 ? (
-                    <p className="album-tile__sub">
-                      {metaBits.map((bit, i) => (
-                        <span key={`${album.id}-meta-${i}`}>
-                          {i > 0 ? (
-                            <span aria-hidden="true"> · </span>
-                          ) : null}
-                          {album.date && bit === formatAlbumDate(album.date) ? (
-                            <time dateTime={album.date}>{bit}</time>
-                          ) : (
-                            bit
-                          )}
-                        </span>
-                      ))}
-                    </p>
-                  ) : (
-                    <p className="album-tile__sub">{countLabel}</p>
-                  )}
-                  <p className="album-tile__counts">{countLabel}</p>
-                </div>
+              </div>
+              <div className="album-tile__meta">
+                <h2 className="album-tile__title">{album.title}</h2>
+                {metaBits.length > 0 ? (
+                  <p className="album-tile__sub">
+                    {metaBits.map((bit, i) => (
+                      <span key={`${album.id}-meta-${i}`}>
+                        {i > 0 ? (
+                          <span aria-hidden="true"> · </span>
+                        ) : null}
+                        {album.date && bit === formatAlbumDate(album.date) ? (
+                          <time dateTime={album.date}>{bit}</time>
+                        ) : (
+                          bit
+                        )}
+                      </span>
+                    ))}
+                  </p>
+                ) : (
+                  <p className="album-tile__sub">{countLabel}</p>
+                )}
+                <p className="album-tile__counts">{countLabel}</p>
               </div>
             </button>
           </li>

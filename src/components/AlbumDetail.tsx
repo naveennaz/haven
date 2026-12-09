@@ -21,13 +21,11 @@ export function AlbumDetail({ album, onBack }: AlbumDetailProps) {
     <section className="album-detail" aria-label={`${album.title} album`}>
       <nav className="album-detail__nav">
         <button type="button" className="album-detail__back" onClick={onBack}>
-          <span aria-hidden="true">←</span> All albums
+          <span aria-hidden="true">←</span> Index
         </button>
       </nav>
 
-      <header
-        className={`album-detail__header${album.cover ? '' : ' album-detail__header--text-only'}`}
-      >
+      <header className="album-detail__header album-detail__header--text-only">
         <div className="album-detail__intro">
           {(dateLabel || album.location) && (
             <p className="album-detail__eyebrow">
@@ -65,16 +63,9 @@ export function AlbumDetail({ album, onBack }: AlbumDetailProps) {
             </ul>
           ) : null}
         </div>
-
-        {album.cover ? (
-          <div className="album-detail__hero">
-            <img src={album.cover} alt="" className="album-detail__hero-img" />
-          </div>
-        ) : null}
       </header>
 
       <div className="album-detail__gallery">
-        <h2 className="album-detail__gallery-title">Gallery</h2>
         <MediaGrid media={album.media} onOpen={setViewerIndex} />
       </div>
 
