@@ -9,6 +9,7 @@ import {
 } from 'react'
 import {
   albumIdFromFolderPrefix,
+  albumPrefixForKey,
   clearStoredSessionToken,
   deleteBucketObject,
   deleteBucketPrefix,
@@ -181,6 +182,7 @@ export function AdminPanel() {
   const [galleryMeta, setGalleryMeta] = useState<HavenMeta>({
     heroImageKey: null,
     featuredAlbumIds: [],
+    albumThumbnails: {},
   })
   const [metaKey, setMetaKey] = useState('.haven/meta.json')
   const [metaError, setMetaError] = useState('')
@@ -358,7 +360,11 @@ export function AdminPanel() {
     setUploadError('')
     setUploadComplete(false)
     setDragging(false)
-    setGalleryMeta({ heroImageKey: null, featuredAlbumIds: [] })
+    setGalleryMeta({
+      heroImageKey: null,
+      featuredAlbumIds: [],
+      albumThumbnails: {},
+    })
     setMetaError('')
     setMetaSaving(false)
     setMetaLoaded(false)
@@ -416,11 +422,39 @@ export function AdminPanel() {
     })
   }
 
-  function openPreview(object: ListedObject, trigger?: HTMLElement | null) {
+  async function setAlbumThumbnail(key: string) {
+    const cleaned = key.trim().replace(/^\/+/, '')
+    if (!cleaned) return
+    const albumId = albumPrefixForKey(cleaned)
+    await persistGalleryMeta({
+      ...galleryMeta,
+      albumThumbnails: {
+        ...galleryMeta.albumThumbnails,
+        [albumId]: cleaned,
+      },
+    })
+  }
+
+  async function clearAlbumThumbnail(albumId: string) {
+    const id = albumId.trim().replace(/^\/+|\/+$/g, '')
+    if (!id || !galleryMeta.albumThumbnails[id]) return
+    const { [id]: _removed, ...rest } = galleryMeta.albumThumbnails
+    await persistGalleryMeta({
+      ...galleryMeta,
+      albumThumbnails: rest,
+    })
+  }
+
+  function previewableObjects(list: ListedObject[] = objects): ListedObject[] {
+    return list.filter((object) => {
+      if (object.key.replace(/^\/+/, '').startsWith('.haven/')) return false
+      return Boolean(mediaKindForKey(object.key))
+    })
+  }
+
+  function setPreviewFromObject(object: ListedObject) {
     const kind = mediaKindForKey(object.key)
     if (!kind) return
-    previewTriggerRef.current =
-      trigger || (document.activeElement as HTMLElement | null)
     setPreview({
       key: object.key,
       url: previewUrlForObject(object, health?.publicUrlBase),
@@ -429,11 +463,29 @@ export function AdminPanel() {
     })
   }
 
+  function openPreview(object: ListedObject, trigger?: HTMLElement | null) {
+    const kind = mediaKindForKey(object.key)
+    if (!kind) return
+    previewTriggerRef.current =
+      trigger || (document.activeElement as HTMLElement | null)
+    setPreviewFromObject(object)
+  }
+
   function closePreview() {
     setPreview(null)
     const restore = previewTriggerRef.current
     previewTriggerRef.current = null
     window.setTimeout(() => restore?.focus(), 0)
+  }
+
+  function navigatePreview(direction: -1 | 1) {
+    if (!preview) return
+    const media = previewableObjects()
+    const index = media.findIndex((object) => object.key === preview.key)
+    if (index < 0) return
+    const nextIndex = index + direction
+    if (nextIndex < 0 || nextIndex >= media.length) return
+    setPreviewFromObject(media[nextIndex])
   }
 
   async function refreshObjects(
@@ -616,26 +668,47 @@ export function AdminPanel() {
     }
   }, [uploadOpen])
 
+  const previewOpen = preview !== null
+
   useEffect(() => {
-    if (!preview) return
+    if (!previewOpen) return
 
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     window.setTimeout(() => previewCloseRef.current?.focus(), 0)
 
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
+  }, [previewOpen])
+
+  useEffect(() => {
+    if (!preview) return
+
+    const media = previewableObjects()
+    const index = media.findIndex((object) => object.key === preview.key)
+    const canPrev = index > 0
+    const canNext = index >= 0 && index < media.length - 1
+
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
         closePreview()
+        return
+      }
+      if (event.key === 'ArrowLeft' && canPrev) {
+        event.preventDefault()
+        navigatePreview(-1)
+        return
+      }
+      if (event.key === 'ArrowRight' && canNext) {
+        event.preventDefault()
+        navigatePreview(1)
       }
     }
     window.addEventListener('keydown', onKey)
-
-    return () => {
-      document.body.style.overflow = previousOverflow
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [preview])
+    return () => window.removeEventListener('keydown', onKey)
+  }, [preview, objects, health?.publicUrlBase])
 
   useEffect(() => {
     if (!deleteTarget) return
@@ -895,6 +968,9 @@ export function AdminPanel() {
   const currentAlbumFeatured = Boolean(
     currentAlbumId && galleryMeta.featuredAlbumIds.includes(currentAlbumId),
   )
+  const currentAlbumThumbnailKey = currentAlbumId
+    ? galleryMeta.albumThumbnails[currentAlbumId] || null
+    : null
   const crumbSegments = breadcrumbSegments(listPrefix)
   const objectsTotalPages = Math.max(
     1,
@@ -912,6 +988,13 @@ export function AdminPanel() {
     objectsSafePage,
     objectsTotalPages,
   )
+  const previewMedia = previewableObjects()
+  const previewIndex = preview
+    ? previewMedia.findIndex((object) => object.key === preview.key)
+    : -1
+  const previewCanPrev = previewIndex > 0
+  const previewCanNext =
+    previewIndex >= 0 && previewIndex < previewMedia.length - 1
 
   return (
     <div className="admin">
@@ -978,8 +1061,8 @@ export function AdminPanel() {
           </div>
           <p className="admin__meta-copy">
             Only featured albums appear on the home page. Set a hero image for
-            the public landing background. Settings save to{' '}
-            <code>{metaKey}</code>.
+            the public landing background, and an album thumbnail for each
+            folder cover. Settings save to <code>{metaKey}</code>.
           </p>
           <div className="admin__meta-summary">
             <p>
@@ -994,6 +1077,17 @@ export function AdminPanel() {
                 <code>{galleryMeta.heroImageKey}</code>
               ) : (
                 'not set'
+              )}
+            </p>
+            <p>
+              Thumbnail
+              {currentAlbumId ? ` (${currentAlbumId})` : ''}:{' '}
+              {currentAlbumThumbnailKey ? (
+                <code>{currentAlbumThumbnailKey}</code>
+              ) : currentAlbumId ? (
+                'not set (uses newest image)'
+              ) : (
+                'open an album folder to manage its cover'
               )}
             </p>
           </div>
@@ -1030,6 +1124,20 @@ export function AdminPanel() {
                 onClick={() => void clearHeroImage()}
               >
                 Clear hero
+              </button>
+            ) : null}
+            {currentAlbumId && currentAlbumThumbnailKey ? (
+              <button
+                type="button"
+                className="admin__btn admin__btn--ghost admin__btn--compact"
+                disabled={
+                  metaSaving ||
+                  !metaLoaded ||
+                  Boolean(health && !health.r2Configured)
+                }
+                onClick={() => void clearAlbumThumbnail(currentAlbumId)}
+              >
+                Clear album thumbnail
               </button>
             ) : null}
           </div>
@@ -1141,6 +1249,9 @@ export function AdminPanel() {
                       const folderAlbumId = albumIdFromFolderPrefix(row.prefix)
                       const folderFeatured =
                         galleryMeta.featuredAlbumIds.includes(folderAlbumId)
+                      const folderHasThumbnail = Boolean(
+                        galleryMeta.albumThumbnails[folderAlbumId],
+                      )
                       return (
                         <tr key={`folder:${row.prefix}`} className="admin__row--folder">
                           <td className="admin__td-preview">
@@ -1167,6 +1278,11 @@ export function AdminPanel() {
                             {folderFeatured ? (
                               <span className="admin__badge admin__badge--featured">
                                 Featured
+                              </span>
+                            ) : null}
+                            {folderHasThumbnail ? (
+                              <span className="admin__badge admin__badge--thumb">
+                                Cover
                               </span>
                             ) : null}
                           </td>
@@ -1266,6 +1382,9 @@ export function AdminPanel() {
                     const displayName =
                       object.key.slice(listPrefix.length) || object.key
                     const isHero = galleryMeta.heroImageKey === object.key
+                    const objectAlbumId = albumPrefixForKey(object.key)
+                    const isAlbumThumbnail =
+                      galleryMeta.albumThumbnails[objectAlbumId] === object.key
                     return (
                       <tr key={object.key}>
                         <td className="admin__td-preview">
@@ -1322,6 +1441,11 @@ export function AdminPanel() {
                               Hero
                             </span>
                           ) : null}
+                          {isAlbumThumbnail ? (
+                            <span className="admin__badge admin__badge--thumb">
+                              Cover
+                            </span>
+                          ) : null}
                         </td>
                         <td className="admin__td-size">{formatBytes(object.size)}</td>
                         <td className="admin__td-modified">
@@ -1363,8 +1487,8 @@ export function AdminPanel() {
                                 type="button"
                                 className={
                                   isHero
-                                    ? 'admin__btn admin__btn--primary admin__btn--compact'
-                                    : 'admin__btn admin__btn--compact'
+                                    ? 'admin__btn admin__btn--primary admin__btn--icon'
+                                    : 'admin__btn admin__btn--icon'
                                 }
                                 disabled={
                                   metaSaving ||
@@ -1373,9 +1497,80 @@ export function AdminPanel() {
                                   isHero
                                 }
                                 onClick={() => void setHeroImage(object.key)}
-                                title="Use this image as the public home hero"
+                                aria-label={
+                                  isHero ? 'Current hero' : 'Set as hero'
+                                }
+                                title={
+                                  isHero ? 'Current hero' : 'Set as hero'
+                                }
                               >
-                                {isHero ? 'Hero' : 'Set as hero'}
+                                <svg
+                                  className="admin__btn-icon"
+                                  viewBox="0 0 24 24"
+                                  width="18"
+                                  height="18"
+                                  aria-hidden="true"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                                </svg>
+                              </button>
+                            ) : null}
+                            {kind === 'image' ? (
+                              <button
+                                type="button"
+                                className={
+                                  isAlbumThumbnail
+                                    ? 'admin__btn admin__btn--primary admin__btn--icon'
+                                    : 'admin__btn admin__btn--icon'
+                                }
+                                disabled={
+                                  metaSaving ||
+                                  !metaLoaded ||
+                                  Boolean(health && !health.r2Configured) ||
+                                  isAlbumThumbnail
+                                }
+                                onClick={() =>
+                                  void setAlbumThumbnail(object.key)
+                                }
+                                aria-label={
+                                  isAlbumThumbnail
+                                    ? 'Current album thumbnail'
+                                    : 'Set as album thumbnail'
+                                }
+                                title={
+                                  isAlbumThumbnail
+                                    ? 'Current album thumbnail'
+                                    : 'Set as album thumbnail'
+                                }
+                              >
+                                <svg
+                                  className="admin__btn-icon"
+                                  viewBox="0 0 24 24"
+                                  width="18"
+                                  height="18"
+                                  aria-hidden="true"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <rect
+                                    x="3"
+                                    y="3"
+                                    width="18"
+                                    height="18"
+                                    rx="2"
+                                    ry="2"
+                                  />
+                                  <circle cx="8.5" cy="8.5" r="1.5" />
+                                  <path d="M21 15l-5-5L5 21" />
+                                </svg>
                               </button>
                             ) : null}
                             <a
@@ -1541,6 +1736,9 @@ export function AdminPanel() {
               <div>
                 <p className="admin__eyebrow">
                   {preview.kind === 'video' ? 'Video' : 'Image'}
+                  {previewIndex >= 0 && previewMedia.length > 0
+                    ? ` · ${previewIndex + 1} / ${previewMedia.length}`
+                    : null}
                 </p>
                 <h2 id="preview-dialog-title" className="admin__modal-title">
                   {preview.label}
@@ -1560,6 +1758,17 @@ export function AdminPanel() {
               </button>
             </div>
             <div className="admin__preview-stage">
+              {previewMedia.length > 1 ? (
+                <button
+                  type="button"
+                  className="admin__preview-nav admin__preview-nav--prev"
+                  onClick={() => navigatePreview(-1)}
+                  disabled={!previewCanPrev}
+                  aria-label="Previous media"
+                >
+                  ‹
+                </button>
+              ) : null}
               {preview.kind === 'video' ? (
                 <video
                   key={preview.key}
@@ -1574,12 +1783,46 @@ export function AdminPanel() {
                 </video>
               ) : (
                 <img
+                  key={preview.key}
                   className="admin__preview-media"
                   src={preview.url}
                   alt={preview.label}
                 />
               )}
+              {previewMedia.length > 1 ? (
+                <button
+                  type="button"
+                  className="admin__preview-nav admin__preview-nav--next"
+                  onClick={() => navigatePreview(1)}
+                  disabled={!previewCanNext}
+                  aria-label="Next media"
+                >
+                  ›
+                </button>
+              ) : null}
             </div>
+            {previewMedia.length > 1 ? (
+              <div className="admin__preview-mobile-nav">
+                <button
+                  type="button"
+                  className="admin__btn admin__preview-mobile-nav-btn"
+                  onClick={() => navigatePreview(-1)}
+                  disabled={!previewCanPrev}
+                  aria-label="Previous media"
+                >
+                  ‹ Prev
+                </button>
+                <button
+                  type="button"
+                  className="admin__btn admin__preview-mobile-nav-btn"
+                  onClick={() => navigatePreview(1)}
+                  disabled={!previewCanNext}
+                  aria-label="Next media"
+                >
+                  Next ›
+                </button>
+              </div>
+            ) : null}
             <div className="admin__modal-footer">
               {preview.kind === 'image' ? (
                 <button
@@ -1600,6 +1843,33 @@ export function AdminPanel() {
                   {galleryMeta.heroImageKey === preview.key
                     ? 'Current hero'
                     : 'Set as hero'}
+                </button>
+              ) : null}
+              {preview.kind === 'image' ? (
+                <button
+                  type="button"
+                  className={
+                    galleryMeta.albumThumbnails[
+                      albumPrefixForKey(preview.key)
+                    ] === preview.key
+                      ? 'admin__btn admin__btn--primary'
+                      : 'admin__btn'
+                  }
+                  disabled={
+                    metaSaving ||
+                    !metaLoaded ||
+                    Boolean(health && !health.r2Configured) ||
+                    galleryMeta.albumThumbnails[
+                      albumPrefixForKey(preview.key)
+                    ] === preview.key
+                  }
+                  onClick={() => void setAlbumThumbnail(preview.key)}
+                >
+                  {galleryMeta.albumThumbnails[
+                    albumPrefixForKey(preview.key)
+                  ] === preview.key
+                    ? 'Current album thumbnail'
+                    : 'Set as album thumbnail'}
                 </button>
               ) : null}
               <a

@@ -282,12 +282,45 @@ export async function deleteBucketPrefix(
 export type HavenMeta = {
   heroImageKey: string | null
   featuredAlbumIds: string[]
+  albumThumbnails: Record<string, string>
 }
 
 export type HavenMetaResponse = {
   meta: HavenMeta
   key: string
   heroImageUrl: string | null
+}
+
+function normalizeAlbumThumbnails(
+  value: unknown,
+): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const out: Record<string, string> = {}
+  for (const [rawAlbumId, rawKey] of Object.entries(
+    value as Record<string, unknown>,
+  )) {
+    if (typeof rawKey !== 'string') continue
+    const albumId = rawAlbumId.trim().replace(/^\/+|\/+$/g, '')
+    const imageKey = rawKey.trim().replace(/^\/+/, '')
+    if (!albumId || !imageKey) continue
+    out[albumId] = imageKey
+  }
+  return out
+}
+
+function normalizeClientHavenMeta(meta: Partial<HavenMeta> | undefined): HavenMeta {
+  return {
+    heroImageKey:
+      typeof meta?.heroImageKey === 'string' && meta.heroImageKey
+        ? meta.heroImageKey
+        : null,
+    featuredAlbumIds: Array.isArray(meta?.featuredAlbumIds)
+      ? meta.featuredAlbumIds.filter(
+          (id): id is string => typeof id === 'string' && Boolean(id.trim()),
+        )
+      : [],
+    albumThumbnails: normalizeAlbumThumbnails(meta?.albumThumbnails),
+  }
 }
 
 export async function fetchHavenMeta(token: string): Promise<HavenMetaResponse> {
@@ -298,24 +331,13 @@ export async function fetchHavenMeta(token: string): Promise<HavenMetaResponse> 
     throw new Error(await parseError(res))
   }
   const data = (await res.json()) as Partial<HavenMetaResponse>
-  const meta = data.meta
   return {
     key: data.key || '.haven/meta.json',
     heroImageUrl:
       typeof data.heroImageUrl === 'string' && data.heroImageUrl
         ? data.heroImageUrl
         : null,
-    meta: {
-      heroImageKey:
-        typeof meta?.heroImageKey === 'string' && meta.heroImageKey
-          ? meta.heroImageKey
-          : null,
-      featuredAlbumIds: Array.isArray(meta?.featuredAlbumIds)
-        ? meta.featuredAlbumIds.filter(
-            (id): id is string => typeof id === 'string' && Boolean(id.trim()),
-          )
-        : [],
-    },
+    meta: normalizeClientHavenMeta(data.meta),
   }
 }
 
@@ -332,31 +354,37 @@ export async function saveHavenMeta(
     body: JSON.stringify({
       heroImageKey: meta.heroImageKey,
       featuredAlbumIds: meta.featuredAlbumIds,
+      albumThumbnails: meta.albumThumbnails,
     }),
   })
   if (!res.ok) {
     throw new Error(await parseError(res))
   }
   const data = (await res.json()) as Partial<HavenMetaResponse> & { ok?: boolean }
-  const saved = data.meta
   return {
     key: data.key || '.haven/meta.json',
     heroImageUrl:
       typeof data.heroImageUrl === 'string' && data.heroImageUrl
         ? data.heroImageUrl
         : null,
-    meta: {
-      heroImageKey:
-        typeof saved?.heroImageKey === 'string' && saved.heroImageKey
-          ? saved.heroImageKey
-          : null,
-      featuredAlbumIds: Array.isArray(saved?.featuredAlbumIds)
-        ? saved.featuredAlbumIds.filter(
-            (id): id is string => typeof id === 'string' && Boolean(id.trim()),
-          )
-        : [],
-    },
+    meta: normalizeClientHavenMeta(data.meta),
   }
+}
+
+/**
+ * Album prefix convention (aligned with server/albums.ts):
+ * - `albums/{slug}/...` → album id `albums/{slug}`
+ * - `{slug}/...` → album id `{slug}`
+ * - root-level files → album id `_ungrouped`
+ */
+export function albumPrefixForKey(key: string): string {
+  const cleaned = key.replace(/^\/+/, '')
+  const parts = cleaned.split('/').filter(Boolean)
+  if (parts.length < 2) return '_ungrouped'
+  if (parts[0] === 'albums' && parts.length >= 3) {
+    return `albums/${parts[1]}`
+  }
+  return parts[0]
 }
 
 /** Album id for a browse folder prefix (`albums/japan-2024/` → `albums/japan-2024`). */

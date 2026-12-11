@@ -53,22 +53,26 @@ albums/{album-slug}/nested/video.mp4
 
 - Title is inferred from the last folder segment (`japan-2024` → `Japan 2024`).
 - Photo/video counts come from object extensions (images: jpg/png/webp/…, videos: mp4/webm/mov/…).
-- Cover is the newest image in the album (by `LastModified`). Video-only albums use a UI placeholder until an image exists.
+- Cover defaults to the newest image in the album (by `LastModified`), unless an album thumbnail is set in meta. Video-only albums use a UI placeholder until an image exists.
 - Tags / location / long descriptions are empty for now.
 
-### Featured albums & hero image
+### Featured albums, hero image & album thumbnails
 
-The public home page shows **only featured albums** and uses a **selected hero image**. Choices are stored in R2 at `.haven/meta.json`:
+The public home page shows **only featured albums** and uses a **selected hero image**. Per-album cover images are optional. Choices are stored in R2 at `.haven/meta.json`:
 
 ```json
 {
   "heroImageKey": "albums/japan-2024/tokyo.jpg",
-  "featuredAlbumIds": ["albums/japan-2024", "Screenshots"]
+  "featuredAlbumIds": ["albums/japan-2024", "Screenshots"],
+  "albumThumbnails": {
+    "albums/japan-2024": "albums/japan-2024/cover.jpg"
+  }
 }
 ```
 
 - `featuredAlbumIds` must match album ids from the convention above (folder prefix without a trailing slash).
 - `heroImageKey` is an object key in the bucket (usually an image). The API returns a viewable `heroImageUrl` (public base or `/api/media/…`).
+- `albumThumbnails` maps album id → object key. When set, public album cards (and album detail cover) use that image; otherwise the newest image in the folder is used.
 - If `featuredAlbumIds` is missing or empty, the home page shows an empty featured state (it does **not** silently list every folder).
 
 **Admin how-to**
@@ -76,7 +80,7 @@ The public home page shows **only featured albums** and uses a **selected hero i
 1. Open `/admin` and sign in.
 2. In **Bucket objects**, open the album folder (e.g. `albums` → `japan-2024`).
 3. Click **Feature** on that folder row (or use **Feature …** in the **Public gallery** panel while inside the folder).
-4. On any image row (or in the View modal), click **Set as hero**.
+4. On any image row (or in the View modal), click **Set as hero** for the landing background, and/or **Set as album thumbnail** for that album’s cover.
 5. Refresh `/` — the hero background and album grid use those settings.
 
 Settings are also editable via authenticated `GET` / `PUT /api/meta`.
@@ -266,13 +270,14 @@ Browser (/admin)    --POST /api/login --> session --> /api/upload|objects --> R2
 ## Features
 
 - Featured-only public album grid + selectable hero image (via `.haven/meta.json`)
+- Per-album cover thumbnails (`albumThumbnails` in meta; falls back to newest image)
 - R2-backed album cover grid with photo/video counts
 - Album detail with responsive masonry-style media grid
 - Lightbox viewer for images and playable videos (keyboard: ←/→, Esc)
 - Search across title, tags, location, and date (when present)
 - Tag filter chips (when albums have tags)
 - Loading / empty / error states for the public gallery
-- Admin R2 uploader (multi-file, folder, progress, listing) + Feature / Set as hero controls
+- Admin R2 uploader (multi-file, folder, progress, listing) + Feature / Set as hero / Set as album thumbnail controls
 
 ## Visual direction
 

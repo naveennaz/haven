@@ -8,11 +8,14 @@ export const HAVEN_META_KEY = '.haven/meta.json'
 export type HavenMeta = {
   heroImageKey: string | null
   featuredAlbumIds: string[]
+  /** Album id → R2 object key used as public cover/thumbnail. */
+  albumThumbnails: Record<string, string>
 }
 
 export const EMPTY_HAVEN_META: HavenMeta = {
   heroImageKey: null,
   featuredAlbumIds: [],
+  albumThumbnails: {},
 }
 
 function isNoSuchKey(error: unknown): boolean {
@@ -38,8 +41,29 @@ function asStringArray(value: unknown): string[] {
   return out
 }
 
+function asAlbumThumbnailMap(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const out: Record<string, string> = {}
+  for (const [rawAlbumId, rawKey] of Object.entries(
+    value as Record<string, unknown>,
+  )) {
+    if (typeof rawKey !== 'string') continue
+    const albumId = rawAlbumId.trim().replace(/^\/+|\/+$/g, '')
+    const imageKey = rawKey.trim().replace(/^\/+/, '')
+    if (!albumId || !imageKey) continue
+    out[albumId] = imageKey
+  }
+  return out
+}
+
 export function normalizeHavenMeta(raw: unknown): HavenMeta {
-  if (!raw || typeof raw !== 'object') return { ...EMPTY_HAVEN_META }
+  if (!raw || typeof raw !== 'object') {
+    return {
+      heroImageKey: null,
+      featuredAlbumIds: [],
+      albumThumbnails: {},
+    }
+  }
 
   const record = raw as Record<string, unknown>
   const heroRaw = record.heroImageKey
@@ -52,6 +76,7 @@ export function normalizeHavenMeta(raw: unknown): HavenMeta {
   return {
     heroImageKey,
     featuredAlbumIds: asStringArray(record.featuredAlbumIds),
+    albumThumbnails: asAlbumThumbnailMap(record.albumThumbnails),
   }
 }
 

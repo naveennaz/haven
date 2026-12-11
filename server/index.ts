@@ -103,7 +103,7 @@ app.get('/api/albums', async (_req, res) => {
   }
 })
 
-/** Admin: read gallery meta (featured albums + hero image key). */
+/** Admin: read gallery meta (featured albums + hero + album thumbnails). */
 app.get('/api/meta', requireAdmin, async (_req, res) => {
   if (!requireR2(res)) return
 
@@ -120,7 +120,7 @@ app.get('/api/meta', requireAdmin, async (_req, res) => {
   }
 })
 
-/** Admin: write gallery meta (full replace of featured + hero fields). */
+/** Admin: write gallery meta (full replace of featured + hero + thumbnails). */
 app.put('/api/meta', requireAdmin, async (req, res) => {
   if (!requireR2(res)) return
 

@@ -198,6 +198,28 @@ export async function listGalleryAlbums(): Promise<GalleryAlbum[]> {
   return buildAlbumsFromObjects(objects)
 }
 
+/**
+ * Prefer meta.albumThumbnails[albumId] as cover when set; otherwise keep
+ * the newest-image fallback from buildAlbumsFromObjects.
+ */
+export function applyAlbumCoverOverrides(
+  albums: GalleryAlbum[],
+  meta: HavenMeta,
+): GalleryAlbum[] {
+  const map = meta.albumThumbnails
+  if (!map || Object.keys(map).length === 0) return albums
+
+  const publicUrlBase = getR2ConfigStatus().publicUrlBase
+  return albums.map((album) => {
+    const thumbKey = map[album.id]
+    if (!thumbKey) return album
+    return {
+      ...album,
+      cover: mediaUrlForKey(thumbKey, publicUrlBase),
+    }
+  })
+}
+
 /** Public home catalog: only albums listed in meta.featuredAlbumIds (order preserved). */
 export async function listFeaturedGalleryAlbums(
   meta?: HavenMeta,
@@ -210,9 +232,12 @@ export async function listFeaturedGalleryAlbums(
 
   const all = await listGalleryAlbums()
   const byId = new Map(all.map((album) => [album.id, album]))
-  const albums = featuredIds
-    .map((id) => byId.get(id))
-    .filter((album): album is GalleryAlbum => Boolean(album))
+  const albums = applyAlbumCoverOverrides(
+    featuredIds
+      .map((id) => byId.get(id))
+      .filter((album): album is GalleryAlbum => Boolean(album)),
+    resolvedMeta,
+  )
 
   return { albums, meta: resolvedMeta }
 }
@@ -223,14 +248,20 @@ export async function getGalleryAlbum(
   const cleaned = decodeURIComponent(albumId).replace(/^\/+|\/+$/g, '')
   if (!cleaned) return null
 
+  const meta = await readHavenMeta()
+
   if (cleaned === '_ungrouped') {
     const albums = await listGalleryAlbums()
-    return albums.find((album) => album.id === '_ungrouped') ?? null
+    const album = albums.find((entry) => entry.id === '_ungrouped') ?? null
+    if (!album) return null
+    return applyAlbumCoverOverrides([album], meta)[0] ?? null
   }
 
   const { objects } = await listAllObjects({ prefix: `${cleaned}/` })
   const albums = buildAlbumsFromObjects(objects)
-  return albums.find((album) => album.id === cleaned) ?? null
+  const album = albums.find((entry) => entry.id === cleaned) ?? null
+  if (!album) return null
+  return applyAlbumCoverOverrides([album], meta)[0] ?? null
 }
 
 export function toAlbumSummary(album: GalleryAlbum): GalleryAlbumSummary {
