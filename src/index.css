@@ -1,22 +1,27 @@
 :root {
-  /* Contemporary dark studio magazine — cool charcoal, ice-cyan accent */
-  --canvas: #0b0d10;
-  --canvas-lift: #12151a;
-  --ink: #eef2f6;
-  --ink-soft: #1a1e25;
-  --mist: #8b95a5;
-  --foam: #eef2f6;
-  --accent: #5ce1e6;
-  --accent-dim: rgba(92, 225, 230, 0.12);
-  --accent-strong: #7aebef;
-  --warm: #5ce1e6;
-  --line: rgba(238, 242, 246, 0.1);
-  --line-strong: rgba(238, 242, 246, 0.2);
-  --shadow: 0 24px 56px rgba(0, 0, 0, 0.45);
-  --radius: 0;
-  --font-display: 'Space Grotesk', system-ui, sans-serif;
-  --font-body: 'Source Sans 3', system-ui, sans-serif;
-  color-scheme: dark;
+  /* Warm scrapbook / love letter — blush paper, rose accent */
+  --canvas: #f7ebe3;
+  --canvas-lift: #fff8f3;
+  --ink: #3a2428;
+  --ink-soft: #f0ddd4;
+  --mist: #8a6a6e;
+  --foam: #fff8f3;
+  --accent: #c45c6a;
+  --accent-dim: rgba(196, 92, 106, 0.12);
+  --accent-strong: #a84454;
+  --warm: #e8a598;
+  --rose-soft: #f3d0c8;
+  --paper: #faf1eb;
+  --matte: #fffdfb;
+  --line: rgba(58, 36, 40, 0.1);
+  --line-strong: rgba(58, 36, 40, 0.18);
+  --shadow: 0 18px 40px rgba(90, 48, 56, 0.12);
+  --shadow-soft: 0 8px 24px rgba(90, 48, 56, 0.08);
+  --radius: 1.35rem;
+  --radius-sm: 0.85rem;
+  --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --font-body: 'Nunito Sans', system-ui, sans-serif;
+  color-scheme: light;
   font-family: var(--font-body);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -24,23 +29,25 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Admin keeps its own dark shell; slight lift so panels read separately. */
+/* Admin keeps its own dark shell; public tokens must not leak in. */
 body:has(.admin) {
-  --canvas: #0a0c0f;
-  --canvas-lift: #14181f;
-  --ink: #eef2f6;
-  --ink-soft: #1a1e25;
-  --mist: #8b95a5;
-  --foam: #eef2f6;
-  --accent: #5ce1e6;
-  --accent-dim: rgba(92, 225, 230, 0.14);
-  --accent-strong: #7aebef;
-  --warm: #8fd4d8;
-  --line: rgba(238, 242, 246, 0.12);
-  --line-strong: rgba(238, 242, 246, 0.22);
+  --canvas: #07090b;
+  --canvas-lift: #12171c;
+  --ink: #f4f7f5;
+  --ink-soft: #161b20;
+  --mist: #8a9690;
+  --foam: #f4f7f5;
+  --accent: #5eead4;
+  --accent-dim: rgba(94, 234, 212, 0.14);
+  --accent-strong: #7ff0dc;
+  --warm: #7ff0dc;
+  --line: rgba(244, 247, 245, 0.12);
+  --line-strong: rgba(244, 247, 245, 0.22);
   --shadow: 0 28px 64px rgba(0, 0, 0, 0.5);
+  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-body: 'Nunito Sans', system-ui, sans-serif;
   color-scheme: dark;
-  background: #07090c;
+  background: #050708;
   color: var(--foam);
 }
 

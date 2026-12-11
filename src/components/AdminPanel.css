@@ -20,7 +20,10 @@
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  overflow: hidden;
+  /* Scroll the shell when header + Public gallery + objects chrome exceed the viewport.
+     Never clip the meta card; the objects table still scrolls internally when it has room. */
+  overflow-x: hidden;
+  overflow-y: auto;
   animation: rise-in 0.55s ease both;
 }
 
@@ -156,6 +159,25 @@
   min-height: 0;
   overflow: hidden;
   padding: 0.85rem 1rem 0.9rem;
+}
+
+/* Public gallery: sized to its content and never flex-shrunk or clipped.
+   Parent .admin__panel { flex/min-height/overflow } must not win here. */
+.admin__panel--meta {
+  flex: none;
+  flex-grow: 0;
+  flex-shrink: 0;
+  height: max-content;
+  min-height: max-content;
+  max-height: none;
+  overflow: visible;
+}
+
+/* Bucket objects: only this panel consumes leftover viewport height. */
+.admin__panel--objects {
+  flex: 1 1 0;
+  min-height: 12rem;
+  overflow: hidden;
 }
 
 .admin__panel-head {
@@ -712,7 +734,7 @@
 }
 
 .admin__meta-copy {
-  margin: 0 0 0.85rem;
+  margin: 0;
   color: var(--mist);
   line-height: 1.45;
   font-size: 0.95rem;
@@ -725,7 +747,7 @@
 .admin__meta-summary {
   display: grid;
   gap: 0.35rem;
-  margin-bottom: 0.85rem;
+  margin: 0;
   color: var(--foam);
   font-size: 0.92rem;
 }
@@ -1048,6 +1070,13 @@ video.admin__preview-media {
   justify-content: flex-end;
   gap: 0.65rem;
   flex-wrap: wrap;
+}
+
+.admin__btn--preview-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
 }
 
 @keyframes admin-modal-fade {

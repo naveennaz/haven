@@ -19,9 +19,11 @@ export function AlbumDetail({ album, onBack }: AlbumDetailProps) {
 
   return (
     <section className="album-detail" aria-label={`${album.title} album`}>
+      <div className="app__paper" aria-hidden="true" />
+
       <nav className="album-detail__nav">
         <button type="button" className="album-detail__back" onClick={onBack}>
-          <span aria-hidden="true">←</span> Index
+          <span aria-hidden="true">←</span> Back to scrapbook
         </button>
       </nav>
 
@@ -44,7 +46,7 @@ export function AlbumDetail({ album, onBack }: AlbumDetailProps) {
           ) : null}
 
           <p className="album-detail__count" aria-label="Media count">
-            <span>{total} {total === 1 ? 'item' : 'items'}</span>
+            <span>{total} {total === 1 ? 'memory' : 'memories'}</span>
             <span aria-hidden="true">·</span>
             <span>{photos} {photos === 1 ? 'photo' : 'photos'}</span>
             {videos > 0 ? (

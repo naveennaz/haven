@@ -16,8 +16,9 @@ export function SearchBar({ value, onChange }: SearchBarProps) {
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Search albums…"
-        aria-label="Search media albums"
+        placeholder="Find a memory…"
+        aria-label="Search albums"
+
       />
       {value ? (
         <button

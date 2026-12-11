@@ -143,7 +143,7 @@ function GalleryApp() {
         {detailState === 'loading' ? (
           <div className="catalog-status" role="status">
             <p className="catalog-status__label">Opening album</p>
-            <p>Loading gallery…</p>
+            <p>Turning the page…</p>
           </div>
         ) : null}
         {detailState === 'error' ? (
@@ -181,36 +181,41 @@ function GalleryApp() {
         aria-hidden={showIntro || undefined}
         inert={showIntro || undefined}
       >
+        <div className="app__paper" aria-hidden="true" />
+
         <header className="hero">
-          <div className="hero__visual" aria-hidden="true">
-            {heroCover ? (
-              <img src={heroCover} alt="" className="hero__image" />
-            ) : (
-              <div className="hero__image hero__image--fallback" />
-            )}
-            <div className="hero__veil" />
-          </div>
-          <div className="hero__copy">
+          <div className="hero__letter">
             <p className="hero__brand">Haven</p>
-            <h1 className="hero__headline">Private media studio</h1>
+            <h1 className="hero__headline">Happy birthday, My Baby</h1>
             <p className="hero__support">
-              Photo and video albums, edited for the screen.
+              A little scrapbook of us — photos, notes, and days worth keeping.
             </p>
             <div className="hero__controls">
               <SearchBar value={query} onChange={setQuery} />
             </div>
           </div>
+
+          <figure className="hero__polaroid">
+            <div className="hero__matte">
+              {heroCover ? (
+                <img src={heroCover} alt="" className="hero__image" />
+              ) : (
+                <div className="hero__image hero__image--fallback" />
+              )}
+            </div>
+            <figcaption className="hero__caption">for you, always</figcaption>
+          </figure>
         </header>
 
         <main className="catalog">
           <div className="catalog__toolbar">
             <div className="catalog__toolbar-main">
               <div className="catalog__heading-row">
-                <h2 className="catalog__heading">Index</h2>
+                <h2 className="catalog__heading">Our albums</h2>
                 <p className="catalog__count" aria-live="polite">
                   {loadState === 'loading'
                     ? 'Loading…'
-                    : `${filtered.length} ${filtered.length === 1 ? 'album' : 'albums'}`}
+                    : `${filtered.length} ${filtered.length === 1 ? 'keepsake' : 'keepsakes'}`}
                 </p>
               </div>
               {allTags.length > 1 ? (
@@ -221,14 +226,14 @@ function GalleryApp() {
 
           {loadState === 'loading' ? (
             <div className="catalog-status" role="status">
-              <p className="catalog-status__label">Loading gallery</p>
-              <p>Finding albums…</p>
+              <p className="catalog-status__label">Gathering pages</p>
+              <p>Finding your albums…</p>
             </div>
           ) : null}
 
           {loadState === 'error' ? (
             <div className="catalog-status catalog-status--error" role="alert">
-              <p className="catalog-status__label">Gallery unavailable</p>
+              <p className="catalog-status__label">Scrapbook unavailable</p>
               <p>{loadError || 'Could not load albums.'}</p>
               <p className="catalog-status__hint">
                 Confirm the API is running and storage credentials are set, then refresh.
@@ -252,7 +257,7 @@ function GalleryApp() {
         </main>
 
         <footer className="footer">
-          <span>Haven</span>
+          <span>With love · Haven</span>
           <a className="footer__admin" href="/admin">
             Admin
           </a>

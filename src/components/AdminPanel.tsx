@@ -691,6 +691,7 @@ export function AdminPanel() {
     const canNext = index >= 0 && index < media.length - 1
 
     const onKey = (event: KeyboardEvent) => {
+      if (deleteTarget) return
       if (event.key === 'Escape') {
         event.preventDefault()
         closePreview()
@@ -708,7 +709,7 @@ export function AdminPanel() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [preview, objects, health?.publicUrlBase])
+  }, [preview, objects, health?.publicUrlBase, deleteTarget])
 
   useEffect(() => {
     if (!deleteTarget) return
@@ -829,10 +830,32 @@ export function AdminPanel() {
           await refreshObjects()
         }
       } else {
-        await deleteBucketObject(sessionToken, target.key)
-        setObjects((prev) => prev.filter((item) => item.key !== target.key))
+        const deletedKey = target.key
+        const wasPreviewing = preview?.key === deletedKey
+        const media = wasPreviewing ? previewableObjects() : []
+        const previewIndexAtDelete = wasPreviewing
+          ? media.findIndex((object) => object.key === deletedKey)
+          : -1
+
+        await deleteBucketObject(sessionToken, deletedKey)
+        setObjects((prev) => prev.filter((item) => item.key !== deletedKey))
         setDeleteTarget(null)
         deleteTriggerRef.current = null
+
+        if (wasPreviewing) {
+          const remaining = media.filter((object) => object.key !== deletedKey)
+          if (remaining.length === 0) {
+            closePreview()
+          } else {
+            const nextIndex = Math.min(
+              Math.max(previewIndexAtDelete, 0),
+              remaining.length - 1,
+            )
+            setPreviewFromObject(remaining[nextIndex])
+            window.setTimeout(() => previewCloseRef.current?.focus(), 0)
+          }
+        }
+
         await refreshObjects()
       }
     } catch (error) {
@@ -1055,7 +1078,10 @@ export function AdminPanel() {
           </div>
         )}
 
-        <section className="admin__panel" aria-labelledby="gallery-meta-heading">
+        <section
+          className="admin__panel admin__panel--meta"
+          aria-labelledby="gallery-meta-heading"
+        >
           <div className="admin__panel-head">
             <h2 id="gallery-meta-heading">Public gallery</h2>
           </div>
@@ -1148,7 +1174,10 @@ export function AdminPanel() {
           ) : null}
         </section>
 
-        <section className="admin__panel" aria-labelledby="objects-heading">
+        <section
+          className="admin__panel admin__panel--objects"
+          aria-labelledby="objects-heading"
+        >
           <div className="admin__panel-head">
             <h2 id="objects-heading">Bucket objects</h2>
             <div className="admin__list-controls">
@@ -1887,6 +1916,48 @@ export function AdminPanel() {
               >
                 Download
               </a>
+              <button
+                type="button"
+                className="admin__btn admin__btn--danger admin__btn--preview-delete"
+                onClick={(event) =>
+                  openDeleteModal(
+                    { kind: 'object', key: preview.key },
+                    event.currentTarget,
+                  )
+                }
+                disabled={
+                  Boolean(deletingKey) ||
+                  Boolean(health && !health.r2Configured)
+                }
+                aria-label={
+                  deletingKey === preview.key
+                    ? `Deleting ${preview.label}`
+                    : `Delete ${preview.label}`
+                }
+                aria-busy={deletingKey === preview.key}
+                title={
+                  deletingKey === preview.key ? 'Deleting…' : 'Delete'
+                }
+              >
+                <svg
+                  className="admin__btn-icon"
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  aria-hidden="true"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4h8v2" />
+                  <path d="M19 6l-1 14H6L5 6" />
+                  <path d="M10 11v6M14 11v6" />
+                </svg>
+                Delete
+              </button>
               <button
                 type="button"
                 className="admin__btn admin__btn--primary"

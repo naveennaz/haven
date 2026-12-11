@@ -1,12 +1,12 @@
-/* Birthday gift intro — warm celebratory palette, separate from studio cyan */
+/* Birthday gift intro — warm scrapbook paper, matches public haven */
 
 .birthday-intro {
-  --bi-night: #1a1210;
-  --bi-blush: #3a221c;
-  --bi-cream: #fff4ea;
-  --bi-gold: #e8b86a;
-  --bi-rose: #d9786a;
-  --bi-ink: #2a1c18;
+  --bi-night: #f7ebe3;
+  --bi-blush: #f3d0c8;
+  --bi-cream: #fff8f3;
+  --bi-gold: #c45c6a;
+  --bi-rose: #e8a598;
+  --bi-ink: #3a2428;
 
   position: fixed;
   inset: 0;
@@ -15,10 +15,10 @@
   place-items: center;
   padding: clamp(1rem, 4vw, 2.5rem);
   background:
-    radial-gradient(ellipse 70% 50% at 50% 20%, rgba(232, 184, 106, 0.18), transparent 55%),
-    radial-gradient(ellipse 90% 70% at 80% 90%, rgba(217, 120, 106, 0.14), transparent 50%),
-    linear-gradient(165deg, #241814 0%, var(--bi-night) 48%, #120e0c 100%);
-  color: var(--bi-cream);
+    radial-gradient(ellipse 70% 50% at 50% 18%, rgba(243, 208, 200, 0.75), transparent 55%),
+    radial-gradient(ellipse 90% 70% at 85% 92%, rgba(232, 165, 152, 0.35), transparent 50%),
+    linear-gradient(165deg, #faf1eb 0%, var(--bi-night) 48%, #f0ddd4 100%);
+  color: var(--bi-ink);
   overflow: hidden;
   animation: bi-enter 0.55s ease both;
 }
@@ -32,7 +32,7 @@
   position: absolute;
   inset: 20% 10% auto;
   height: 40%;
-  background: radial-gradient(ellipse at center, rgba(255, 180, 90, 0.16), transparent 70%);
+  background: radial-gradient(ellipse at center, rgba(196, 92, 106, 0.14), transparent 70%);
   pointer-events: none;
   transition: opacity 0.45s ease;
 }
@@ -48,7 +48,7 @@
   inset: 10% 5% auto;
   height: 55%;
   opacity: 0.55;
-  background: radial-gradient(ellipse at center, rgba(255, 200, 130, 0.2), transparent 68%);
+  background: radial-gradient(ellipse at center, rgba(232, 165, 152, 0.28), transparent 68%);
 }
 
 .birthday-intro__chrome {
@@ -83,9 +83,9 @@
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  border: 1px solid rgba(232, 184, 106, 0.7);
-  background: rgba(42, 28, 24, 0.92);
-  color: var(--bi-cream);
+  border: 1px solid rgba(196, 92, 106, 0.35);
+  background: rgba(255, 253, 251, 0.92);
+  color: var(--bi-ink);
   padding: 0.55rem 0.95rem;
   min-width: 2.75rem;
   min-height: 2.75rem;
@@ -93,8 +93,8 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  border-radius: 0;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  border-radius: 999px;
+  box-shadow: 0 8px 20px rgba(90, 48, 56, 0.1);
   transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
 }
 
@@ -110,7 +110,7 @@
 .birthday-intro__mute[aria-pressed='true'] {
   border-color: var(--bi-gold);
   color: var(--bi-gold);
-  background: rgba(26, 18, 16, 0.96);
+  background: rgba(255, 248, 243, 0.98);
 }
 
 .birthday-intro__mute:hover,
@@ -119,9 +119,9 @@
 .birthday-intro__skip:focus-visible,
 .birthday-intro__close:hover,
 .birthday-intro__close:focus-visible {
-  color: #fff8f0;
-  border-color: #f0c98a;
-  background: rgba(58, 34, 28, 0.98);
+  color: var(--bi-gold);
+  border-color: rgba(196, 92, 106, 0.55);
+  background: #fff;
 }
 
 .birthday-intro__message {
@@ -142,16 +142,17 @@
   font-family: var(--font-display);
   font-size: clamp(1.85rem, 7vw, 2.85rem);
   font-weight: 600;
-  letter-spacing: -0.03em;
+  font-style: italic;
+  letter-spacing: -0.02em;
   line-height: 1.12;
-  color: var(--bi-cream);
+  color: var(--bi-ink);
   text-wrap: balance;
 }
 
 .birthday-intro__message-body {
   margin: 0.35rem 0 0;
   max-width: 26rem;
-  color: rgba(255, 244, 234, 0.78);
+  color: rgba(58, 36, 40, 0.72);
   font-size: clamp(1rem, 3.4vw, 1.12rem);
   font-weight: 500;
   line-height: 1.65;
@@ -162,21 +163,22 @@
   margin-top: 1.15rem;
   min-width: 11rem;
   padding: 0.8rem 1.5rem;
-  border-color: rgba(232, 184, 106, 0.65);
-  background: linear-gradient(180deg, #f0c98a 0%, #d9a45a 100%);
-  color: var(--bi-ink);
+  border-color: transparent;
+  background: var(--bi-gold);
+  color: #fff;
   font-family: var(--font-display);
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  font-style: italic;
+  letter-spacing: 0.02em;
+  box-shadow: 0 12px 28px rgba(196, 92, 106, 0.28);
 }
 
 .birthday-intro__close:hover,
 .birthday-intro__close:focus-visible {
-  color: var(--bi-ink);
-  border-color: #f0c98a;
-  background: linear-gradient(180deg, #f6d6a2 0%, #e0b06a 100%);
+  color: #fff;
+  border-color: transparent;
+  background: #a84454;
   outline: 2px solid var(--bi-gold);
   outline-offset: 3px;
 }
@@ -206,22 +208,23 @@
   font-family: var(--font-display);
   font-size: clamp(2.1rem, 8vw, 3.25rem);
   font-weight: 600;
-  letter-spacing: -0.04em;
+  font-style: italic;
+  letter-spacing: -0.02em;
   line-height: 1.05;
-  color: var(--bi-cream);
+  color: var(--bi-ink);
 }
 
 .birthday-intro__hint {
   margin: 0.55rem 0 0;
   min-height: 1.4em;
-  color: rgba(255, 244, 234, 0.68);
+  color: rgba(58, 36, 40, 0.62);
   font-size: 1rem;
   font-weight: 500;
 }
 
 .birthday-intro__music-hint {
   margin: 0.85rem 0 0;
-  color: rgba(232, 184, 106, 0.55);
+  color: rgba(196, 92, 106, 0.65);
   font-size: 0.78rem;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -238,7 +241,7 @@
   width: 100%;
   height: 100%;
   overflow: visible;
-  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.35));
+  filter: drop-shadow(0 18px 28px rgba(90, 48, 56, 0.18));
 }
 
 /* Flame flicker */
@@ -254,7 +257,7 @@
 
 .birthday-intro__smoke {
   opacity: 0;
-  fill: rgba(255, 244, 234, 0.45);
+  fill: rgba(58, 36, 40, 0.28);
 }
 
 .birthday-intro--cut .birthday-intro__flame,
@@ -339,15 +342,16 @@
   min-width: 10.5rem;
   min-height: 2.75rem;
   padding: 0.7rem 1.35rem;
-  border: 1px solid rgba(232, 184, 106, 0.55);
-  background: linear-gradient(180deg, #f0c98a 0%, #d9a45a 100%);
-  color: var(--bi-ink);
+  border: 0;
+  background: var(--bi-gold);
+  color: #fff;
   font-family: var(--font-display);
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 600;
+  font-style: italic;
   letter-spacing: 0.02em;
-  border-radius: 0;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  border-radius: 999px;
+  box-shadow: 0 12px 28px rgba(196, 92, 106, 0.28);
   animation: bi-cut-btn-in 0.4s ease both;
   transition: filter 0.2s ease, transform 0.2s ease;
 }
