@@ -32,6 +32,8 @@ import {
   type ListedObject,
   type MediaKind,
 } from '../lib/adminApi'
+import { useImageZoom } from '../hooks/useImageZoom'
+import { ImageZoomToolbar } from './ImageZoomToolbar'
 import './AdminPanel.css'
 
 type UploadStatus = 'queued' | 'uploading' | 'done' | 'error' | 'cancelled'
@@ -188,6 +190,7 @@ export function AdminPanel() {
   const [metaError, setMetaError] = useState('')
   const [metaSaving, setMetaSaving] = useState(false)
   const [metaLoaded, setMetaLoaded] = useState(false)
+  const previewZoom = useImageZoom(preview?.key)
   const abortRef = useRef<AbortController | null>(null)
   const fileInputId = useId()
   const folderInputId = useId()
@@ -694,9 +697,24 @@ export function AdminPanel() {
       if (deleteTarget) return
       if (event.key === 'Escape') {
         event.preventDefault()
+        if (previewZoom.isZoomed) {
+          previewZoom.resetZoom()
+          return
+        }
         closePreview()
         return
       }
+      if (preview.kind === 'image' && (event.key === '+' || event.key === '=')) {
+        event.preventDefault()
+        previewZoom.zoomIn()
+        return
+      }
+      if (preview.kind === 'image' && event.key === '-') {
+        event.preventDefault()
+        previewZoom.zoomOut()
+        return
+      }
+      if (previewZoom.isZoomed) return
       if (event.key === 'ArrowLeft' && canPrev) {
         event.preventDefault()
         navigatePreview(-1)
@@ -709,7 +727,16 @@ export function AdminPanel() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [preview, objects, health?.publicUrlBase, deleteTarget])
+  }, [
+    preview,
+    objects,
+    health?.publicUrlBase,
+    deleteTarget,
+    previewZoom.isZoomed,
+    previewZoom.resetZoom,
+    previewZoom.zoomIn,
+    previewZoom.zoomOut,
+  ])
 
   useEffect(() => {
     if (!deleteTarget) return
@@ -1786,13 +1813,24 @@ export function AdminPanel() {
                 Close
               </button>
             </div>
-            <div className="admin__preview-stage">
+            <div
+              className={[
+                'admin__preview-stage',
+                preview.kind === 'image' ? 'admin__preview-stage--zoomable' : '',
+                preview.kind === 'image' && previewZoom.isZoomed
+                  ? 'admin__preview-stage--zoomed'
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              {...(preview.kind === 'image' ? previewZoom.stageHandlers : {})}
+            >
               {previewMedia.length > 1 ? (
                 <button
                   type="button"
                   className="admin__preview-nav admin__preview-nav--prev"
                   onClick={() => navigatePreview(-1)}
-                  disabled={!previewCanPrev}
+                  disabled={!previewCanPrev || previewZoom.isZoomed}
                   aria-label="Previous media"
                 >
                   ‹
@@ -1813,17 +1851,31 @@ export function AdminPanel() {
               ) : (
                 <img
                   key={preview.key}
-                  className="admin__preview-media"
+                  className="admin__preview-media admin__preview-media--zoomable"
                   src={preview.url}
                   alt={preview.label}
+                  style={previewZoom.mediaStyle}
+                  draggable={false}
                 />
               )}
+              {preview.kind === 'image' ? (
+                <ImageZoomToolbar
+                  scale={previewZoom.scale}
+                  canZoomIn={previewZoom.canZoomIn}
+                  canZoomOut={previewZoom.canZoomOut}
+                  onZoomIn={previewZoom.zoomIn}
+                  onZoomOut={previewZoom.zoomOut}
+                  onReset={previewZoom.resetZoom}
+                  className="admin__preview-zoom"
+                  buttonClassName="admin__btn admin__btn--icon admin__preview-zoom-btn"
+                />
+              ) : null}
               {previewMedia.length > 1 ? (
                 <button
                   type="button"
                   className="admin__preview-nav admin__preview-nav--next"
                   onClick={() => navigatePreview(1)}
-                  disabled={!previewCanNext}
+                  disabled={!previewCanNext || previewZoom.isZoomed}
                   aria-label="Next media"
                 >
                   ›
@@ -1836,7 +1888,7 @@ export function AdminPanel() {
                   type="button"
                   className="admin__btn admin__preview-mobile-nav-btn"
                   onClick={() => navigatePreview(-1)}
-                  disabled={!previewCanPrev}
+                  disabled={!previewCanPrev || previewZoom.isZoomed}
                   aria-label="Previous media"
                 >
                   ‹ Prev
@@ -1845,21 +1897,21 @@ export function AdminPanel() {
                   type="button"
                   className="admin__btn admin__preview-mobile-nav-btn"
                   onClick={() => navigatePreview(1)}
-                  disabled={!previewCanNext}
+                  disabled={!previewCanNext || previewZoom.isZoomed}
                   aria-label="Next media"
                 >
                   Next ›
                 </button>
               </div>
             ) : null}
-            <div className="admin__modal-footer">
+            <div className="admin__modal-footer admin__modal-footer--preview">
               {preview.kind === 'image' ? (
                 <button
                   type="button"
                   className={
                     galleryMeta.heroImageKey === preview.key
-                      ? 'admin__btn admin__btn--primary'
-                      : 'admin__btn'
+                      ? 'admin__btn admin__btn--primary admin__btn--icon'
+                      : 'admin__btn admin__btn--icon'
                   }
                   disabled={
                     metaSaving ||
@@ -1868,10 +1920,31 @@ export function AdminPanel() {
                     galleryMeta.heroImageKey === preview.key
                   }
                   onClick={() => void setHeroImage(preview.key)}
+                  aria-label={
+                    galleryMeta.heroImageKey === preview.key
+                      ? 'Current hero'
+                      : 'Set as hero'
+                  }
+                  title={
+                    galleryMeta.heroImageKey === preview.key
+                      ? 'Current hero'
+                      : 'Set as hero'
+                  }
                 >
-                  {galleryMeta.heroImageKey === preview.key
-                    ? 'Current hero'
-                    : 'Set as hero'}
+                  <svg
+                    className="admin__btn-icon"
+                    viewBox="0 0 24 24"
+                    width="18"
+                    height="18"
+                    aria-hidden="true"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                  </svg>
                 </button>
               ) : null}
               {preview.kind === 'image' ? (
@@ -1881,8 +1954,8 @@ export function AdminPanel() {
                     galleryMeta.albumThumbnails[
                       albumPrefixForKey(preview.key)
                     ] === preview.key
-                      ? 'admin__btn admin__btn--primary'
-                      : 'admin__btn'
+                      ? 'admin__btn admin__btn--primary admin__btn--icon'
+                      : 'admin__btn admin__btn--icon'
                   }
                   disabled={
                     metaSaving ||
@@ -1893,32 +1966,98 @@ export function AdminPanel() {
                     ] === preview.key
                   }
                   onClick={() => void setAlbumThumbnail(preview.key)}
+                  aria-label={
+                    galleryMeta.albumThumbnails[
+                      albumPrefixForKey(preview.key)
+                    ] === preview.key
+                      ? 'Current album thumbnail'
+                      : 'Set as album thumbnail'
+                  }
+                  title={
+                    galleryMeta.albumThumbnails[
+                      albumPrefixForKey(preview.key)
+                    ] === preview.key
+                      ? 'Current album thumbnail'
+                      : 'Set as album thumbnail'
+                  }
                 >
-                  {galleryMeta.albumThumbnails[
-                    albumPrefixForKey(preview.key)
-                  ] === preview.key
-                    ? 'Current album thumbnail'
-                    : 'Set as album thumbnail'}
+                  <svg
+                    className="admin__btn-icon"
+                    viewBox="0 0 24 24"
+                    width="18"
+                    height="18"
+                    aria-hidden="true"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <rect
+                      x="3"
+                      y="3"
+                      width="18"
+                      height="18"
+                      rx="2"
+                      ry="2"
+                    />
+                    <circle cx="8.5" cy="8.5" r="1.5" />
+                    <path d="M21 15l-5-5L5 21" />
+                  </svg>
                 </button>
               ) : null}
               <a
-                className="admin__btn"
+                className="admin__btn admin__btn--icon"
                 href={preview.url}
                 target="_blank"
                 rel="noreferrer"
+                aria-label="Open in new tab"
+                title="Open in new tab"
               >
-                Open in new tab
+                <svg
+                  className="admin__btn-icon"
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  aria-hidden="true"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" />
+                  <line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
               </a>
               <a
-                className="admin__btn"
+                className="admin__btn admin__btn--icon"
                 href={downloadUrlForKey(preview.key)}
                 download={downloadFilenameForKey(preview.key)}
+                aria-label={`Download ${preview.label}`}
+                title="Download"
               >
-                Download
+                <svg
+                  className="admin__btn-icon"
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  aria-hidden="true"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 3v12" />
+                  <path d="M7 10l5 5 5-5" />
+                  <path d="M5 21h14" />
+                </svg>
               </a>
               <button
                 type="button"
-                className="admin__btn admin__btn--danger admin__btn--preview-delete"
+                className="admin__btn admin__btn--danger admin__btn--icon"
                 onClick={(event) =>
                   openDeleteModal(
                     { kind: 'object', key: preview.key },
@@ -1956,14 +2095,28 @@ export function AdminPanel() {
                   <path d="M19 6l-1 14H6L5 6" />
                   <path d="M10 11v6M14 11v6" />
                 </svg>
-                Delete
               </button>
               <button
                 type="button"
-                className="admin__btn admin__btn--primary"
+                className="admin__btn admin__btn--primary admin__btn--icon"
                 onClick={closePreview}
+                aria-label="Done"
+                title="Done"
               >
-                Done
+                <svg
+                  className="admin__btn-icon"
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  aria-hidden="true"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
               </button>
             </div>
           </div>

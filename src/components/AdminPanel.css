@@ -940,6 +940,16 @@
   padding: 0.75rem 3.25rem;
 }
 
+.admin__preview-stage--zoomable {
+  touch-action: none;
+  user-select: none;
+  padding-bottom: 3.4rem;
+}
+
+.admin__preview-stage--zoomed {
+  cursor: grab;
+}
+
 .admin__preview-media {
   display: block;
   max-width: 100%;
@@ -950,9 +960,44 @@
   border-radius: 8px;
 }
 
+.admin__preview-media--zoomable {
+  pointer-events: none;
+}
+
 video.admin__preview-media {
   width: min(100%, 900px);
   background: #000;
+}
+
+.admin__preview-zoom {
+  position: absolute;
+  bottom: 0.65rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem;
+  border-radius: 999px;
+  background: rgba(7, 17, 15, 0.78);
+  border: 1px solid rgba(238, 242, 246, 0.16);
+  backdrop-filter: blur(8px);
+}
+
+.admin__preview-zoom-btn {
+  width: 2.5rem;
+  height: 2.5rem;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+}
+
+.admin__preview-zoom .image-zoom-toolbar__label {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  min-width: 1.6rem;
+  text-align: center;
 }
 
 .admin__preview-nav {
@@ -1072,11 +1117,17 @@ video.admin__preview-media {
   flex-wrap: wrap;
 }
 
-.admin__btn--preview-delete {
-  display: inline-flex;
+.admin__modal-footer--preview {
+  flex-wrap: nowrap;
   align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 0.15rem;
+}
+
+.admin__modal-footer--preview .admin__btn--icon {
+  flex: 0 0 auto;
 }
 
 @keyframes admin-modal-fade {
@@ -1220,9 +1271,17 @@ video.admin__preview-media {
     width: 100%;
   }
 
-  .admin__modal-footer .admin__btn {
+  .admin__modal-footer:not(.admin__modal-footer--preview) .admin__btn {
     flex: 1 1 auto;
     text-align: center;
     text-decoration: none;
+  }
+
+  .admin__modal-footer--preview {
+    justify-content: flex-start;
+  }
+
+  .admin__preview-stage {
+    padding: 0.65rem 2.75rem 3.4rem;
   }
 }

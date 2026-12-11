@@ -887,6 +887,18 @@
   align-items: center;
   justify-content: center;
   padding: 1rem clamp(3rem, 8vw, 5rem);
+  position: relative;
+  overflow: hidden;
+}
+
+.lightbox__stage--zoomable {
+  touch-action: none;
+  user-select: none;
+  padding-bottom: 3.75rem;
+}
+
+.lightbox__stage--zoomed {
+  cursor: grab;
 }
 
 .lightbox__media {
@@ -899,9 +911,70 @@
   box-shadow: 0 24px 60px rgba(90, 48, 56, 0.22);
 }
 
+.lightbox__media--zoomable {
+  pointer-events: none;
+}
+
 video.lightbox__media {
   width: min(100%, 1100px);
   background: #1a1210;
+}
+
+.lightbox__zoom {
+  position: absolute;
+  bottom: 0.85rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem;
+  border-radius: 999px;
+  background: rgba(255, 253, 251, 0.9);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 10px 28px rgba(90, 48, 56, 0.12);
+}
+
+.lightbox__zoom-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lightbox__zoom-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.lightbox__zoom-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.lightbox__zoom .image-zoom-toolbar__label {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  min-width: 1.6rem;
+  text-align: center;
+  font-family: var(--font-display);
+}
+
+.lightbox__nav:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .lightbox__nav {
@@ -1006,13 +1079,21 @@ video.lightbox__media {
   }
 
   .lightbox__stage {
-    padding: 0.75rem 2.75rem 0.5rem;
+    padding: 0.75rem 2.75rem 3.5rem;
+  }
+
+  .lightbox__stage:not(.lightbox__stage--zoomable) {
     touch-action: pan-y;
   }
 
   .lightbox__media {
     max-width: min(100%, calc(100vw - 5.5rem));
     max-height: calc(100dvh - 8.5rem);
+  }
+
+  .lightbox__mobile-nav-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 
   .lightbox__mobile-nav {

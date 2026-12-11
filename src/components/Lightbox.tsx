@@ -4,7 +4,9 @@ import {
   downloadFilenameForKey,
   downloadUrlForKey,
 } from '../lib/galleryApi'
+import { useImageZoom } from '../hooks/useImageZoom'
 import type { MediaItem } from '../types'
+import { ImageZoomToolbar } from './ImageZoomToolbar'
 import { MediaBadge } from './MediaBadge'
 
 interface LightboxProps {
@@ -21,10 +23,12 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const touchStartRef = useRef<{ x: number; y: number } | null>(null)
+  const zoom = useImageZoom(item?.id)
 
   const canNavigate = items.length > 1
   const goPrev = () => onNavigate((index - 1 + items.length) % items.length)
   const goNext = () => onNavigate((index + 1) % items.length)
+  const isImage = item?.type === 'image'
 
   useEffect(() => {
     const prev = document.body.style.overflow
@@ -35,16 +39,47 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
     }
   }, [])
 
+  const {
+    isZoomed,
+    resetZoom,
+    zoomIn,
+    zoomOut,
+    scale,
+    canZoomIn,
+    canZoomOut,
+    mediaStyle,
+    stageHandlers,
+  } = zoom
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-      if (items.length <= 1) return
+      if (e.key === 'Escape') {
+        if (isZoomed) {
+          resetZoom()
+          return
+        }
+        onClose()
+      }
+      if (isImage && (e.key === '+' || e.key === '=')) zoomIn()
+      if (isImage && e.key === '-') zoomOut()
+      if (items.length <= 1 || isZoomed) return
       if (e.key === 'ArrowRight') onNavigate((index + 1) % items.length)
-      if (e.key === 'ArrowLeft') onNavigate((index - 1 + items.length) % items.length)
+      if (e.key === 'ArrowLeft')
+        onNavigate((index - 1 + items.length) % items.length)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [index, items.length, onClose, onNavigate])
+  }, [
+    index,
+    items.length,
+    onClose,
+    onNavigate,
+    isZoomed,
+    resetZoom,
+    zoomIn,
+    zoomOut,
+    isImage,
+  ])
 
   useEffect(() => {
     const video = videoRef.current
@@ -56,6 +91,10 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
   }, [item?.id])
 
   function onStageTouchStart(e: TouchEvent) {
+    if (isZoomed || e.touches.length > 1) {
+      touchStartRef.current = null
+      return
+    }
     const target = e.target as HTMLElement
     // Avoid fighting video seek/scrub gestures.
     if (target.closest('video')) {
@@ -70,7 +109,7 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
   function onStageTouchEnd(e: TouchEvent) {
     const start = touchStartRef.current
     touchStartRef.current = null
-    if (!start || !canNavigate) return
+    if (!start || !canNavigate || isZoomed) return
     const t = e.changedTouches[0]
     if (!t) return
     const dx = t.clientX - start.x
@@ -127,7 +166,12 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
             <path d="M5 21h14" />
           </svg>
         </a>
-        <button type="button" className="lightbox__close" onClick={onClose} aria-label="Close viewer">
+        <button
+          type="button"
+          className="lightbox__close"
+          onClick={onClose}
+          aria-label="Close viewer"
+        >
           ×
         </button>
       </div>
@@ -137,6 +181,7 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
           type="button"
           className="lightbox__nav lightbox__nav--prev"
           onClick={goPrev}
+          disabled={isZoomed}
           aria-label="Previous media"
         >
           ‹
@@ -144,9 +189,30 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
       )}
 
       <div
-        className="lightbox__stage"
-        onTouchStart={onStageTouchStart}
-        onTouchEnd={onStageTouchEnd}
+        className={[
+          'lightbox__stage',
+          isImage ? 'lightbox__stage--zoomable' : '',
+          isImage && isZoomed ? 'lightbox__stage--zoomed' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onTouchStart={(e) => {
+          if (isImage) stageHandlers.onTouchStart(e)
+          onStageTouchStart(e)
+        }}
+        onTouchMove={isImage ? stageHandlers.onTouchMove : undefined}
+        onTouchEnd={(e) => {
+          if (isImage) stageHandlers.onTouchEnd(e)
+          onStageTouchEnd(e)
+        }}
+        {...(isImage
+          ? {
+              onPointerDown: stageHandlers.onPointerDown,
+              onPointerMove: stageHandlers.onPointerMove,
+              onPointerUp: stageHandlers.onPointerUp,
+              onPointerCancel: stageHandlers.onPointerCancel,
+            }
+          : {})}
       >
         {item.type === 'video' ? (
           <video
@@ -164,11 +230,25 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
         ) : (
           <img
             key={item.id}
-            className="lightbox__media"
+            className="lightbox__media lightbox__media--zoomable"
             src={item.src}
             alt={item.alt}
+            style={mediaStyle}
+            draggable={false}
           />
         )}
+        {isImage ? (
+          <ImageZoomToolbar
+            scale={scale}
+            canZoomIn={canZoomIn}
+            canZoomOut={canZoomOut}
+            onZoomIn={zoomIn}
+            onZoomOut={zoomOut}
+            onReset={resetZoom}
+            className="lightbox__zoom"
+            buttonClassName="lightbox__zoom-btn"
+          />
+        ) : null}
       </div>
 
       {canNavigate && (
@@ -176,6 +256,7 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
           type="button"
           className="lightbox__nav lightbox__nav--next"
           onClick={goNext}
+          disabled={isZoomed}
           aria-label="Next media"
         >
           ›
@@ -188,6 +269,7 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
             type="button"
             className="lightbox__mobile-nav-btn"
             onClick={goPrev}
+            disabled={isZoomed}
             aria-label="Previous media"
           >
             ‹ Prev
@@ -196,6 +278,7 @@ export function Lightbox({ items, index, onClose, onNavigate }: LightboxProps) {
             type="button"
             className="lightbox__mobile-nav-btn"
             onClick={goNext}
+            disabled={isZoomed}
             aria-label="Next media"
           >
             Next ›
