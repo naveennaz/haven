@@ -142,6 +142,11 @@ function sortByDateDesc(a: GalleryMediaItem, b: GalleryMediaItem): number {
   return a.key.localeCompare(b.key)
 }
 
+/** Match admin / R2 ListObjects order (lexicographic object key). */
+function sortByKeyAsc(a: GalleryMediaItem, b: GalleryMediaItem): number {
+  return a.key.localeCompare(b.key)
+}
+
 function buildAlbumsFromObjects(objects: ListedObject[]): GalleryAlbum[] {
   const status = getR2ConfigStatus()
   const byAlbum = new Map<string, GalleryMediaItem[]>()
@@ -162,12 +167,16 @@ function buildAlbumsFromObjects(objects: ListedObject[]): GalleryAlbum[] {
   const albums: GalleryAlbum[] = []
 
   for (const [id, media] of byAlbum) {
-    media.sort(sortByDateDesc)
     const photos = media.filter((m) => m.type === 'image')
     const videos = media.filter((m) => m.type === 'video')
-    const coverItem = photos[0] ?? media[0]
-    const newest = media[0]?.lastModified
+    // Cover + album date still prefer newest upload; display order matches admin.
+    const newestPhoto = [...photos].sort(sortByDateDesc)[0]
+    const newestItem = [...media].sort(sortByDateDesc)[0]
+    const coverItem = newestPhoto ?? newestItem
+    const newest = newestItem?.lastModified
     const date = newest ? newest.slice(0, 10) : ''
+
+    media.sort(sortByKeyAsc)
 
     albums.push({
       id,
@@ -193,19 +202,101 @@ function buildAlbumsFromObjects(objects: ListedObject[]): GalleryAlbum[] {
   return albums
 }
 
+/** Build catalog cards without allocating full per-album media arrays. */
+function buildAlbumSummariesFromObjects(
+  objects: ListedObject[],
+): GalleryAlbumSummary[] {
+  const status = getR2ConfigStatus()
+  type Acc = {
+    photoCount: number
+    videoCount: number
+    coverKey: string | null
+    coverTime: number
+    newestTime: number
+    newestIso: string | null
+  }
+  const byAlbum = new Map<string, Acc>()
+
+  for (const object of objects) {
+    if (!object.key || object.key.endsWith('/')) continue
+    if (isHavenMetaKey(object.key)) continue
+    const type = mediaTypeForKey(object.key)
+    if (!type) continue
+
+    const albumId = albumPrefixForKey(object.key)
+    const time = object.lastModified ? Date.parse(object.lastModified) : 0
+    let acc = byAlbum.get(albumId)
+    if (!acc) {
+      acc = {
+        photoCount: 0,
+        videoCount: 0,
+        coverKey: null,
+        coverTime: -1,
+        newestTime: -1,
+        newestIso: null,
+      }
+      byAlbum.set(albumId, acc)
+    }
+
+    if (type === 'image') {
+      acc.photoCount += 1
+      if (time >= acc.coverTime) {
+        acc.coverTime = time
+        acc.coverKey = object.key
+      }
+    } else {
+      acc.videoCount += 1
+    }
+
+    if (time >= acc.newestTime) {
+      acc.newestTime = time
+      acc.newestIso = object.lastModified
+    }
+  }
+
+  const albums: GalleryAlbumSummary[] = []
+  for (const [id, acc] of byAlbum) {
+    albums.push({
+      id,
+      title: titleFromAlbumId(id),
+      description: '',
+      date: acc.newestIso ? acc.newestIso.slice(0, 10) : '',
+      location: '',
+      tags: [],
+      cover: acc.coverKey
+        ? mediaUrlForKey(acc.coverKey, status.publicUrlBase)
+        : '',
+      photoCount: acc.photoCount,
+      videoCount: acc.videoCount,
+      mediaCount: acc.photoCount + acc.videoCount,
+    })
+  }
+
+  albums.sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date)
+    return a.title.localeCompare(b.title)
+  })
+  return albums
+}
+
 export async function listGalleryAlbums(): Promise<GalleryAlbum[]> {
   const { objects } = await listAllObjects()
   return buildAlbumsFromObjects(objects)
+}
+
+export async function listGalleryAlbumSummaries(): Promise<GalleryAlbumSummary[]> {
+  const { objects } = await listAllObjects()
+  return buildAlbumSummariesFromObjects(objects)
 }
 
 /**
  * Prefer meta.albumThumbnails[albumId] as cover when set; otherwise keep
  * the newest-image fallback from buildAlbumsFromObjects.
  */
-export function applyAlbumCoverOverrides(
-  albums: GalleryAlbum[],
+export function applyAlbumCoverOverrides<T extends GalleryAlbumSummary>(
+  albums: T[],
   meta: HavenMeta,
-): GalleryAlbum[] {
+): T[] {
   const map = meta.albumThumbnails
   if (!map || Object.keys(map).length === 0) return albums
 
@@ -223,19 +314,27 @@ export function applyAlbumCoverOverrides(
 /** Public home catalog: only albums listed in meta.featuredAlbumIds (order preserved). */
 export async function listFeaturedGalleryAlbums(
   meta?: HavenMeta,
-): Promise<{ albums: GalleryAlbum[]; meta: HavenMeta }> {
+): Promise<{ albums: GalleryAlbumSummary[]; meta: HavenMeta }> {
   const resolvedMeta = meta ?? (await readHavenMeta())
   const featuredIds = resolvedMeta.featuredAlbumIds
   if (featuredIds.length === 0) {
     return { albums: [], meta: resolvedMeta }
   }
 
-  const all = await listGalleryAlbums()
-  const byId = new Map(all.map((album) => [album.id, album]))
+  // List only featured prefixes in parallel — avoids a full-bucket scan and
+  // skips building thousands of media items just for catalog cards.
+  const listed = await Promise.all(
+    featuredIds.map(async (id) => {
+      const cleaned = id.replace(/^\/+|\/+$/g, '')
+      if (!cleaned || cleaned === '_ungrouped') return null
+      const { objects } = await listAllObjects({ prefix: `${cleaned}/` })
+      const summaries = buildAlbumSummariesFromObjects(objects)
+      return summaries.find((album) => album.id === cleaned) ?? null
+    }),
+  )
+
   const albums = applyAlbumCoverOverrides(
-    featuredIds
-      .map((id) => byId.get(id))
-      .filter((album): album is GalleryAlbum => Boolean(album)),
+    listed.filter((album): album is GalleryAlbumSummary => Boolean(album)),
     resolvedMeta,
   )
 

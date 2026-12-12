@@ -209,15 +209,14 @@ export async function fetchStatus(token: string): Promise<{
   }
 }
 
+/** List all objects under a prefix (server paginates R2 continuation tokens). */
 export async function listBucketObjects(
   token: string,
-  options: { prefix?: string; continuationToken?: string } = {},
+  options: { prefix?: string } = {},
 ): Promise<ListObjectsResponse> {
   const params = new URLSearchParams()
+  params.set('all', '1')
   if (options.prefix) params.set('prefix', options.prefix)
-  if (options.continuationToken) {
-    params.set('continuationToken', options.continuationToken)
-  }
 
   const res = await fetch(`/api/objects?${params.toString()}`, {
     headers: authHeaders(token),
@@ -232,8 +231,7 @@ export async function listBucketObjects(
     objects: (data.objects || []).map((object) => ({
       ...object,
       // Older APIs may omit publicUrl in proxy mode — always fill a viewable URL.
-      publicUrl:
-        object.publicUrl || mediaUrlForKey(object.key),
+      publicUrl: object.publicUrl || mediaUrlForKey(object.key),
     })),
   }
 }

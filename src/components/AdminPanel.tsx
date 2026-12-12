@@ -53,8 +53,8 @@ const FOCUSABLE_SELECTOR =
 
 /** Client-side page size over current-level folders + files. */
 const OBJECTS_PAGE_SIZE = 10
-/** How many numbered page buttons to show when enough pages exist. */
-const PAGINATION_PAGE_WINDOW = 5
+/** Pages shown on each side of the current page (plus first/last always). */
+const PAGINATION_SIBLING_COUNT = 2
 
 type BrowseRow =
   | { kind: 'folder'; prefix: string; name: string }
@@ -64,26 +64,55 @@ type DeleteTarget =
   | { kind: 'object'; key: string }
   | { kind: 'folder'; prefix: string; name: string }
 
-/** Zero-based page indexes centered on `currentPage`, capped at `windowSize`. */
+type PageNavItem = number | 'gap'
+
+/**
+ * Zero-based page nav: always include first + last pages, a window around
+ * the current page, and `gap` markers where numbers are skipped.
+ */
 function visiblePageIndexes(
   currentPage: number,
   totalPages: number,
-  windowSize = PAGINATION_PAGE_WINDOW,
-): number[] {
-  if (totalPages <= windowSize) {
+  siblingCount = PAGINATION_SIBLING_COUNT,
+): PageNavItem[] {
+  if (totalPages <= 0) return []
+  if (totalPages === 1) return [0]
+
+  const last = totalPages - 1
+  // Enough room to show everything without gaps.
+  const maxContinuous = siblingCount * 2 + 5
+  if (totalPages <= maxContinuous) {
     return Array.from({ length: totalPages }, (_, i) => i)
   }
-  const half = Math.floor(windowSize / 2)
-  let start = currentPage - half
-  let end = currentPage + half
-  if (start < 0) {
-    start = 0
-    end = windowSize - 1
-  } else if (end > totalPages - 1) {
-    end = totalPages - 1
-    start = totalPages - windowSize
+
+  const selected = new Set<number>([0, last])
+  for (
+    let i = currentPage - siblingCount;
+    i <= currentPage + siblingCount;
+    i += 1
+  ) {
+    if (i >= 0 && i <= last) selected.add(i)
   }
-  return Array.from({ length: end - start + 1 }, (_, i) => start + i)
+
+  // Keep a denser block near the ends so early/late navigation stays useful.
+  if (currentPage <= siblingCount + 1) {
+    for (let i = 0; i <= siblingCount * 2 + 1; i += 1) selected.add(i)
+  }
+  if (currentPage >= last - (siblingCount + 1)) {
+    for (let i = last - (siblingCount * 2 + 1); i <= last; i += 1) {
+      if (i >= 0) selected.add(i)
+    }
+  }
+
+  const sorted = [...selected].sort((a, b) => a - b)
+  const items: PageNavItem[] = []
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (i > 0 && sorted[i]! - sorted[i - 1]! > 1) {
+      items.push('gap')
+    }
+    items.push(sorted[i]!)
+  }
+  return items
 }
 
 function normalizeBrowsePrefix(raw: string): string {
@@ -266,6 +295,9 @@ export function AdminPanel() {
     const normalized = normalizeBrowsePrefix(nextPrefix)
     setListPrefix(normalized)
     setObjectsPage(0)
+    setObjects([])
+    setPrefixes([])
+    setListError('')
     void refreshObjects(sessionToken, normalized)
   }
 
@@ -1271,7 +1303,21 @@ export function AdminPanel() {
             </div>
           )}
 
-          {browseRows.length === 0 && !listError ? (
+          {listing ? (
+            <div
+              className="admin__listing-status"
+              role="status"
+              aria-live="polite"
+              aria-busy="true"
+            >
+              <span className="admin__spinner" aria-hidden="true" />
+              <p>
+                {listPrefix
+                  ? 'Loading album…'
+                  : 'Loading bucket…'}
+              </p>
+            </div>
+          ) : browseRows.length === 0 && !listError ? (
             <p className="admin__empty">
               {listPrefix
                 ? 'This folder is empty.'
@@ -1706,7 +1752,7 @@ export function AdminPanel() {
             </div>
           )}
 
-          {browseRows.length > 0 && (
+          {!listing && browseRows.length > 0 && (
             <div
               className="admin__pagination"
               role="navigation"
@@ -1735,22 +1781,33 @@ export function AdminPanel() {
                   role="group"
                   aria-label="Page numbers"
                 >
-                  {objectsPageIndexes.map((pageIndex) => {
-                    const isCurrent = pageIndex === objectsSafePage
+                  {objectsPageIndexes.map((item, index) => {
+                    if (item === 'gap') {
+                      return (
+                        <span
+                          key={`gap-${index}`}
+                          className="admin__pagination-gap"
+                          aria-hidden="true"
+                        >
+                          …
+                        </span>
+                      )
+                    }
+                    const isCurrent = item === objectsSafePage
                     return (
                       <button
-                        key={pageIndex}
+                        key={item}
                         type="button"
                         className={
                           isCurrent
                             ? 'admin__btn admin__btn--compact admin__pagination-num admin__pagination-num--current'
                             : 'admin__btn admin__btn--compact admin__pagination-num'
                         }
-                        aria-label={`Page ${pageIndex + 1}`}
+                        aria-label={`Page ${item + 1}`}
                         aria-current={isCurrent ? 'page' : undefined}
-                        onClick={() => setObjectsPage(pageIndex)}
+                        onClick={() => setObjectsPage(item)}
                       >
-                        {pageIndex + 1}
+                        {item + 1}
                       </button>
                     )
                   })}

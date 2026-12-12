@@ -8,6 +8,7 @@ import {
   type _Object,
   type GetObjectCommandOutput,
 } from '@aws-sdk/client-s3'
+import { NodeHttpHandler } from '@smithy/node-http-handler'
 import { getR2ConfigStatus, requireEnv } from './env.ts'
 import type { Readable } from 'node:stream'
 
@@ -30,6 +31,11 @@ export function getS3Client(): S3Client {
       accessKeyId: requireEnv('R2_ACCESS_KEY_ID'),
       secretAccessKey: requireEnv('R2_SECRET_ACCESS_KEY'),
     },
+    // Prevent hung ListObjects / GetObject calls from stalling the whole API.
+    requestHandler: new NodeHttpHandler({
+      connectionTimeout: 8_000,
+      requestTimeout: 30_000,
+    }),
   })
 
   return client
@@ -163,24 +169,43 @@ export async function listAllObjects(options: {
   prefix?: string
   pageSize?: number
   maxObjects?: number
-} = {}): Promise<{ objects: ListedObject[] }> {
-  const pageSize = Math.min(Math.max(options.pageSize ?? 500, 1), 1000)
-  const maxObjects = options.maxObjects ?? 10_000
+  delimiter?: string
+} = {}): Promise<{
+  objects: ListedObject[]
+  prefixes: string[]
+  isTruncated: boolean
+}> {
+  const pageSize = Math.min(Math.max(options.pageSize ?? 1000, 1), 1000)
+  const maxObjects = options.maxObjects ?? 50_000
   const objects: ListedObject[] = []
+  const prefixSet = new Set<string>()
   let continuationToken: string | undefined
+  let previousToken: string | undefined
+  let pages = 0
+  const maxPages = 200
 
   do {
     const page = await listObjects({
       prefix: options.prefix,
       continuationToken,
       maxKeys: pageSize,
+      delimiter: options.delimiter,
     })
+    for (const folder of page.prefixes) prefixSet.add(folder)
     objects.push(...page.objects)
+    previousToken = continuationToken
     continuationToken = page.nextContinuationToken || undefined
+    pages += 1
+    // Guard against a stuck/repeated continuation token.
+    if (continuationToken && continuationToken === previousToken) break
     if (objects.length >= maxObjects) break
-  } while (continuationToken)
+  } while (continuationToken && pages < maxPages)
 
-  return { objects: objects.slice(0, maxObjects) }
+  return {
+    objects: objects.slice(0, maxObjects),
+    prefixes: [...prefixSet].sort((a, b) => a.localeCompare(b)),
+    isTruncated: Boolean(continuationToken) || objects.length >= maxObjects,
+  }
 }
 
 export async function getObject(options: {

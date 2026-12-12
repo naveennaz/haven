@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url'
 import {
   getGalleryAlbum,
   listFeaturedGalleryAlbums,
-  toAlbumSummary,
 } from './albums.ts'
 import {
   createSessionToken,
@@ -31,6 +30,7 @@ import {
   deleteObject,
   deletePrefix,
   getObject,
+  listAllObjects,
   listObjects,
   normalizeObjectKey,
   uploadObject,
@@ -91,7 +91,7 @@ app.get('/api/albums', async (_req, res) => {
   try {
     const { albums, meta } = await listFeaturedGalleryAlbums()
     res.json({
-      albums: albums.map(toAlbumSummary),
+      albums,
       heroImageKey: meta.heroImageKey,
       heroImageUrl: heroImageUrlFromMeta(meta),
       featuredAlbumIds: meta.featuredAlbumIds,
@@ -358,6 +358,10 @@ app.get('/api/objects', requireAdmin, async (req, res) => {
 
   try {
     const prefix = typeof req.query.prefix === 'string' ? req.query.prefix : ''
+    const fetchAll =
+      req.query.all === '1' ||
+      req.query.all === 'true' ||
+      req.query.all === 'yes'
     const continuationToken =
       typeof req.query.continuationToken === 'string'
         ? req.query.continuationToken
@@ -368,14 +372,31 @@ app.get('/api/objects', requireAdmin, async (req, res) => {
         : undefined
 
     // Folder-aware listing: CommonPrefixes + objects at this prefix only.
+    // `all=1` paginates server-side so continuation tokens never leave R2↔API.
+    if (fetchAll) {
+      const result = await listAllObjects({
+        prefix,
+        delimiter: '/',
+        pageSize: 1000,
+      })
+      res.json({
+        objects: result.objects,
+        prefixes: result.prefixes,
+        prefix,
+        isTruncated: result.isTruncated,
+        nextContinuationToken: null,
+      })
+      return
+    }
+
     const result = await listObjects({
       prefix,
       continuationToken,
       delimiter: '/',
       maxKeys:
         typeof maxKeys === 'number' && Number.isFinite(maxKeys)
-          ? Math.min(Math.max(maxKeys, 1), 500)
-          : 500,
+          ? Math.min(Math.max(maxKeys, 1), 1000)
+          : 1000,
     })
     res.json(result)
   } catch (error) {
