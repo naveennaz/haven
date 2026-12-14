@@ -1,11 +1,13 @@
 import { getR2ConfigStatus } from './env.ts'
 import {
+  albumIdFromFolderPrefix,
   isHavenMetaKey,
   readHavenMeta,
   type HavenMeta,
 } from './meta.ts'
 import {
   listAllObjects,
+  listObjects,
   mediaUrlForKey,
   type ListedObject,
 } from './r2.ts'
@@ -376,4 +378,87 @@ export function toAlbumSummary(album: GalleryAlbum): GalleryAlbumSummary {
     videoCount: album.videoCount,
     mediaCount: album.mediaCount,
   }
+}
+
+export type PrefixCover = {
+  coverKey: string
+  coverUrl: string
+  /** `meta` = albumThumbnails override; `object` = first image under the prefix. */
+  source: 'meta' | 'object'
+}
+
+const PREFIX_COVER_BATCH = 8
+/** One ListObjects page is enough for admin folder thumbs. */
+const PREFIX_COVER_SAMPLE_KEYS = 100
+
+/**
+ * Find the first image under a folder prefix (lexicographic R2 key order).
+ * Skips videos and haven meta; returns null for empty / video-only folders.
+ */
+async function findRepresentativeImageKey(
+  folderPrefix: string,
+): Promise<string | null> {
+  const prefix = folderPrefix.replace(/^\/+/, '')
+  if (!prefix) return null
+
+  const page = await listObjects({
+    prefix,
+    maxKeys: PREFIX_COVER_SAMPLE_KEYS,
+  })
+
+  for (const object of page.objects) {
+    if (!object.key || object.key.endsWith('/')) continue
+    if (isHavenMetaKey(object.key)) continue
+    if (mediaTypeForKey(object.key) === 'image') return object.key
+  }
+  return null
+}
+
+/**
+ * Resolve cover images for CommonPrefixes in an admin listing.
+ * Prefers meta.albumThumbnails[albumId]; otherwise first image under the prefix.
+ * Batches R2 lookups to avoid stampedes when many folders are listed.
+ */
+export async function resolvePrefixCovers(
+  prefixes: string[],
+  meta?: HavenMeta,
+): Promise<Record<string, PrefixCover | null>> {
+  if (prefixes.length === 0) return {}
+
+  const resolvedMeta = meta ?? (await readHavenMeta())
+  const publicUrlBase = getR2ConfigStatus().publicUrlBase
+  const out: Record<string, PrefixCover | null> = {}
+
+  for (let i = 0; i < prefixes.length; i += PREFIX_COVER_BATCH) {
+    const batch = prefixes.slice(i, i + PREFIX_COVER_BATCH)
+    await Promise.all(
+      batch.map(async (folderPrefix) => {
+        const albumId = albumIdFromFolderPrefix(folderPrefix)
+        const metaKey = resolvedMeta.albumThumbnails[albumId]
+        if (metaKey) {
+          out[folderPrefix] = {
+            coverKey: metaKey,
+            coverUrl: mediaUrlForKey(metaKey, publicUrlBase),
+            source: 'meta',
+          }
+          return
+        }
+
+        try {
+          const coverKey = await findRepresentativeImageKey(folderPrefix)
+          out[folderPrefix] = coverKey
+            ? {
+                coverKey,
+                coverUrl: mediaUrlForKey(coverKey, publicUrlBase),
+                source: 'object',
+              }
+            : null
+        } catch {
+          out[folderPrefix] = null
+        }
+      }),
+    )
+  }
+
+  return out
 }

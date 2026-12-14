@@ -23,6 +23,7 @@ import {
   loginAdmin,
   logoutAdmin,
   mediaKindForKey,
+  mediaUrlForKey,
   previewUrlForObject,
   saveHavenMeta,
   setStoredSessionToken,
@@ -31,6 +32,7 @@ import {
   type HealthResponse,
   type ListedObject,
   type MediaKind,
+  type PrefixCover,
 } from '../lib/adminApi'
 import { useImageZoom } from '../hooks/useImageZoom'
 import { ImageZoomToolbar } from './ImageZoomToolbar'
@@ -177,6 +179,21 @@ function fileLabelFromKey(key: string): string {
   return name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || name
 }
 
+/**
+ * Prefer live gallery meta cover, then list-API fallback (first image in folder).
+ */
+function folderPreviewUrl(
+  folderPrefix: string,
+  albumId: string,
+  galleryMeta: HavenMeta,
+  prefixCovers: Record<string, PrefixCover | null>,
+  publicUrlBase?: string | null,
+): string | null {
+  const metaKey = galleryMeta.albumThumbnails[albumId]
+  if (metaKey) return mediaUrlForKey(metaKey, publicUrlBase)
+  return prefixCovers[folderPrefix]?.coverUrl ?? null
+}
+
 type PreviewState = {
   key: string
   url: string
@@ -198,6 +215,9 @@ export function AdminPanel() {
   const [items, setItems] = useState<UploadItem[]>([])
   const [objects, setObjects] = useState<ListedObject[]>([])
   const [prefixes, setPrefixes] = useState<string[]>([])
+  const [prefixCovers, setPrefixCovers] = useState<
+    Record<string, PrefixCover | null>
+  >({})
   const [objectsPage, setObjectsPage] = useState(0)
   const [listError, setListError] = useState('')
   const [listing, setListing] = useState(false)
@@ -474,6 +494,16 @@ export function AdminPanel() {
         [albumId]: cleaned,
       },
     })
+    // Keep parent-list folder thumbs in sync without a full re-list.
+    const folderPrefix = `${albumId}/`
+    setPrefixCovers((prev) => ({
+      ...prev,
+      [folderPrefix]: {
+        coverKey: cleaned,
+        coverUrl: mediaUrlForKey(cleaned, health?.publicUrlBase),
+        source: 'meta',
+      },
+    }))
   }
 
   async function clearAlbumThumbnail(albumId: string) {
@@ -483,6 +513,12 @@ export function AdminPanel() {
     await persistGalleryMeta({
       ...galleryMeta,
       albumThumbnails: rest,
+    })
+    // Drop stale meta cover; next list will restore an object fallback if any.
+    const folderPrefix = `${id}/`
+    setPrefixCovers((prev) => {
+      if (!(folderPrefix in prev)) return prev
+      return { ...prev, [folderPrefix]: null }
     })
   }
 
@@ -541,6 +577,7 @@ export function AdminPanel() {
         prefix: normalizeBrowsePrefix(prefixValue),
       })
       setPrefixes(result.prefixes)
+      setPrefixCovers(result.prefixCovers)
       setObjects(result.objects)
       setListPrefix(normalizeBrowsePrefix(result.prefix || prefixValue))
     } catch (error) {
@@ -571,6 +608,7 @@ export function AdminPanel() {
       .then(([result, metaResult]) => {
         if (cancelled) return
         setPrefixes(result.prefixes)
+        setPrefixCovers(result.prefixCovers)
         setObjects(result.objects)
         setListPrefix('')
         setGalleryMeta(metaResult.meta)
@@ -1389,6 +1427,13 @@ export function AdminPanel() {
                       const folderHasThumbnail = Boolean(
                         galleryMeta.albumThumbnails[folderAlbumId],
                       )
+                      const folderCoverUrl = folderPreviewUrl(
+                        row.prefix,
+                        folderAlbumId,
+                        galleryMeta,
+                        prefixCovers,
+                        health?.publicUrlBase,
+                      )
                       return (
                         <tr key={`folder:${row.prefix}`} className="admin__row--folder">
                           <td className="admin__td-preview">
@@ -1398,9 +1443,18 @@ export function AdminPanel() {
                               onClick={() => enterFolder(row.prefix)}
                               aria-label={`Open folder ${row.name}`}
                             >
-                              <span className="admin__thumb admin__thumb--folder">
-                                Folder
-                              </span>
+                              {folderCoverUrl ? (
+                                <img
+                                  className="admin__thumb"
+                                  src={folderCoverUrl}
+                                  alt=""
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <span className="admin__thumb admin__thumb--folder">
+                                  Folder
+                                </span>
+                              )}
                             </button>
                           </td>
                           <td className="admin__td-key">

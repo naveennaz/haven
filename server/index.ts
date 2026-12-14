@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import {
   getGalleryAlbum,
   listFeaturedGalleryAlbums,
+  resolvePrefixCovers,
 } from './albums.ts'
 import {
   createSessionToken,
@@ -373,15 +374,18 @@ app.get('/api/objects', requireAdmin, async (req, res) => {
 
     // Folder-aware listing: CommonPrefixes + objects at this prefix only.
     // `all=1` paginates server-side so continuation tokens never leave R2↔API.
+    // prefixCovers: album thumbnail override, else first image under each folder.
     if (fetchAll) {
       const result = await listAllObjects({
         prefix,
         delimiter: '/',
         pageSize: 1000,
       })
+      const prefixCovers = await resolvePrefixCovers(result.prefixes)
       res.json({
         objects: result.objects,
         prefixes: result.prefixes,
+        prefixCovers,
         prefix,
         isTruncated: result.isTruncated,
         nextContinuationToken: null,
@@ -398,7 +402,8 @@ app.get('/api/objects', requireAdmin, async (req, res) => {
           ? Math.min(Math.max(maxKeys, 1), 1000)
           : 1000,
     })
-    res.json(result)
+    const prefixCovers = await resolvePrefixCovers(result.prefixes)
+    res.json({ ...result, prefixCovers })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'List failed'
     res.status(500).json({ error: message })

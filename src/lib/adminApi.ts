@@ -92,10 +92,21 @@ export function previewUrlForObject(
   return object.publicUrl || mediaUrlForKey(object.key, publicUrlBase)
 }
 
+export type PrefixCover = {
+  coverKey: string
+  coverUrl: string
+  source: 'meta' | 'object'
+}
+
 export type ListObjectsResponse = {
   objects: ListedObject[]
   /** Common prefixes (folders) under the current prefix when delimiter is used. */
   prefixes: string[]
+  /**
+   * Cover preview per folder prefix: configured album thumbnail, else first
+   * image under that prefix. Null when the folder has no image (empty / video-only).
+   */
+  prefixCovers: Record<string, PrefixCover | null>
   prefix: string
   isTruncated: boolean
   nextContinuationToken: string | null
@@ -225,9 +236,30 @@ export async function listBucketObjects(
     throw new Error(await parseError(res))
   }
   const data = (await res.json()) as ListObjectsResponse
+  const rawCovers =
+    data.prefixCovers && typeof data.prefixCovers === 'object'
+      ? data.prefixCovers
+      : {}
+  const prefixCovers: Record<string, PrefixCover | null> = {}
+  for (const [folderPrefix, cover] of Object.entries(rawCovers)) {
+    if (
+      cover &&
+      typeof cover.coverKey === 'string' &&
+      typeof cover.coverUrl === 'string'
+    ) {
+      prefixCovers[folderPrefix] = {
+        coverKey: cover.coverKey,
+        coverUrl: cover.coverUrl || mediaUrlForKey(cover.coverKey),
+        source: cover.source === 'meta' ? 'meta' : 'object',
+      }
+    } else {
+      prefixCovers[folderPrefix] = null
+    }
+  }
   return {
     ...data,
     prefixes: Array.isArray(data.prefixes) ? data.prefixes : [],
+    prefixCovers,
     objects: (data.objects || []).map((object) => ({
       ...object,
       // Older APIs may omit publicUrl in proxy mode — always fill a viewable URL.
