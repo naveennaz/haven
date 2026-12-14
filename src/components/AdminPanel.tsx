@@ -219,12 +219,18 @@ export function AdminPanel() {
   const [metaError, setMetaError] = useState('')
   const [metaSaving, setMetaSaving] = useState(false)
   const [metaLoaded, setMetaLoaded] = useState(false)
+  /** Mobile-only collapse; desktop CSS always shows the meta body. */
+  const [metaExpanded, setMetaExpanded] = useState(false)
   const previewZoom = useImageZoom(preview?.key)
   const abortRef = useRef<AbortController | null>(null)
   const fileInputId = useId()
   const folderInputId = useId()
+  const cameraPhotoInputId = useId()
+  const cameraVideoInputId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const folderInputRef = useRef<HTMLInputElement>(null)
+  const cameraPhotoInputRef = useRef<HTMLInputElement>(null)
+  const cameraVideoInputRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const uploadTriggerRef = useRef<HTMLButtonElement>(null)
@@ -1083,7 +1089,7 @@ export function AdminPanel() {
       <div className="app__atmosphere" aria-hidden="true" />
       <div className="admin__shell">
         <header className="admin__top">
-          <div>
+          <div className="admin__top-copy">
             <p className="admin__eyebrow">Haven · Admin</p>
             <h1 className="admin__title">Media library</h1>
             <p className="admin__lede">
@@ -1138,99 +1144,128 @@ export function AdminPanel() {
         )}
 
         <section
-          className="admin__panel admin__panel--meta"
+          className={
+            metaExpanded
+              ? 'admin__panel admin__panel--meta is-expanded'
+              : 'admin__panel admin__panel--meta'
+          }
           aria-labelledby="gallery-meta-heading"
         >
           <div className="admin__panel-head">
-            <h2 id="gallery-meta-heading">Public gallery</h2>
+            <div className="admin__meta-heading">
+              <h2 id="gallery-meta-heading">Public gallery</h2>
+              <p className="admin__meta-peek">
+                {galleryMeta.featuredAlbumIds.length === 0
+                  ? 'No featured albums'
+                  : `${galleryMeta.featuredAlbumIds.length} featured`}
+                {' · '}
+                {galleryMeta.heroImageKey ? 'Hero set' : 'No hero'}
+                {currentAlbumId
+                  ? currentAlbumThumbnailKey
+                    ? ' · Cover set'
+                    : ' · No cover'
+                  : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="admin__meta-toggle"
+              aria-expanded={metaExpanded}
+              aria-controls="gallery-meta-body"
+              onClick={() => setMetaExpanded((open) => !open)}
+            >
+              {metaExpanded ? 'Hide' : 'Show'}
+            </button>
           </div>
-          <p className="admin__meta-copy">
-            Only featured albums appear on the home page. Set a hero image for
-            the public landing background, and an album thumbnail for each
-            folder cover. Settings save to <code>{metaKey}</code>.
-          </p>
-          <div className="admin__meta-summary">
-            <p>
-              Featured:{' '}
-              {galleryMeta.featuredAlbumIds.length === 0
-                ? 'none (home shows empty featured state)'
-                : galleryMeta.featuredAlbumIds.join(', ')}
+          <div id="gallery-meta-body" className="admin__meta-body">
+            <p className="admin__meta-copy">
+              Only featured albums appear on the home page. Set a hero image for
+              the public landing background, and an album thumbnail for each
+              folder cover. Settings save to <code>{metaKey}</code>.
             </p>
-            <p>
-              Hero:{' '}
+            <div className="admin__meta-summary">
+              <p>
+                Featured:{' '}
+                {galleryMeta.featuredAlbumIds.length === 0
+                  ? 'none (home shows empty featured state)'
+                  : galleryMeta.featuredAlbumIds.join(', ')}
+              </p>
+              <p>
+                Hero:{' '}
+                {galleryMeta.heroImageKey ? (
+                  <code>{galleryMeta.heroImageKey}</code>
+                ) : (
+                  'not set'
+                )}
+              </p>
+              <p>
+                Thumbnail
+                {currentAlbumId ? ` (${currentAlbumId})` : ''}:{' '}
+                {currentAlbumThumbnailKey ? (
+                  <code>{currentAlbumThumbnailKey}</code>
+                ) : currentAlbumId ? (
+                  'not set (uses newest image)'
+                ) : (
+                  'open an album folder to manage its cover'
+                )}
+              </p>
+            </div>
+            <div className="admin__meta-actions">
+              {currentAlbumId ? (
+                <button
+                  type="button"
+                  className={
+                    currentAlbumFeatured
+                      ? 'admin__btn admin__btn--primary admin__btn--compact'
+                      : 'admin__btn admin__btn--compact'
+                  }
+                  disabled={
+                    metaSaving ||
+                    !metaLoaded ||
+                    Boolean(health && !health.r2Configured)
+                  }
+                  onClick={() => void toggleFeaturedAlbum(currentAlbumId)}
+                >
+                  {currentAlbumFeatured
+                    ? `Unfeature ${currentAlbumId}`
+                    : `Feature ${currentAlbumId}`}
+                </button>
+              ) : null}
               {galleryMeta.heroImageKey ? (
-                <code>{galleryMeta.heroImageKey}</code>
-              ) : (
-                'not set'
-              )}
-            </p>
-            <p>
-              Thumbnail
-              {currentAlbumId ? ` (${currentAlbumId})` : ''}:{' '}
-              {currentAlbumThumbnailKey ? (
-                <code>{currentAlbumThumbnailKey}</code>
-              ) : currentAlbumId ? (
-                'not set (uses newest image)'
-              ) : (
-                'open an album folder to manage its cover'
-              )}
-            </p>
-          </div>
-          <div className="admin__meta-actions">
-            {currentAlbumId ? (
-              <button
-                type="button"
-                className={
-                  currentAlbumFeatured
-                    ? 'admin__btn admin__btn--primary admin__btn--compact'
-                    : 'admin__btn admin__btn--compact'
-                }
-                disabled={
-                  metaSaving ||
-                  !metaLoaded ||
-                  Boolean(health && !health.r2Configured)
-                }
-                onClick={() => void toggleFeaturedAlbum(currentAlbumId)}
-              >
-                {currentAlbumFeatured
-                  ? `Unfeature ${currentAlbumId}`
-                  : `Feature ${currentAlbumId}`}
-              </button>
-            ) : null}
-            {galleryMeta.heroImageKey ? (
-              <button
-                type="button"
-                className="admin__btn admin__btn--ghost admin__btn--compact"
-                disabled={
-                  metaSaving ||
-                  !metaLoaded ||
-                  Boolean(health && !health.r2Configured)
-                }
-                onClick={() => void clearHeroImage()}
-              >
-                Clear hero
-              </button>
-            ) : null}
-            {currentAlbumId && currentAlbumThumbnailKey ? (
-              <button
-                type="button"
-                className="admin__btn admin__btn--ghost admin__btn--compact"
-                disabled={
-                  metaSaving ||
-                  !metaLoaded ||
-                  Boolean(health && !health.r2Configured)
-                }
-                onClick={() => void clearAlbumThumbnail(currentAlbumId)}
-              >
-                Clear album thumbnail
-              </button>
+                <button
+                  type="button"
+                  className="admin__btn admin__btn--ghost admin__btn--compact"
+                  disabled={
+                    metaSaving ||
+                    !metaLoaded ||
+                    Boolean(health && !health.r2Configured)
+                  }
+                  onClick={() => void clearHeroImage()}
+                >
+                  Clear hero
+                </button>
+              ) : null}
+              {currentAlbumId && currentAlbumThumbnailKey ? (
+                <button
+                  type="button"
+                  className="admin__btn admin__btn--ghost admin__btn--compact"
+                  disabled={
+                    metaSaving ||
+                    !metaLoaded ||
+                    Boolean(health && !health.r2Configured)
+                  }
+                  onClick={() => void clearAlbumThumbnail(currentAlbumId)}
+                >
+                  Clear album thumbnail
+                </button>
+              ) : null}
+            </div>
+            {metaError ? (
+              <p className="admin__error" role="alert">
+                {metaError}
+              </p>
             ) : null}
           </div>
-          {metaError ? (
-            <p className="admin__error" role="alert">
-              {metaError}
-            </p>
-          ) : null}
         </section>
 
         <section
@@ -1388,8 +1423,12 @@ export function AdminPanel() {
                               </span>
                             ) : null}
                           </td>
-                          <td className="admin__td-size">—</td>
-                          <td className="admin__td-modified">—</td>
+                          <td className="admin__td-size" data-label="Size">
+                            —
+                          </td>
+                          <td className="admin__td-modified" data-label="Modified">
+                            —
+                          </td>
                           <td className="admin__table-actions">
                             <div className="admin__table-actions-inner">
                               <button
@@ -1549,8 +1588,16 @@ export function AdminPanel() {
                             </span>
                           ) : null}
                         </td>
-                        <td className="admin__td-size">{formatBytes(object.size)}</td>
-                        <td className="admin__td-modified">
+                        <td
+                          className="admin__td-size"
+                          data-label="Size"
+                        >
+                          {formatBytes(object.size)}
+                        </td>
+                        <td
+                          className="admin__td-modified"
+                          data-label="Modified"
+                        >
                           {object.lastModified
                             ? new Date(object.lastModified).toLocaleString()
                             : '—'}
@@ -2272,8 +2319,12 @@ export function AdminPanel() {
                   Upload media
                 </h2>
                 <p className="admin__modal-copy">
-                  Drop images and videos, or pick files/folders. Relative paths
-                  become object keys.
+                  Take a photo or pick from your library. Files go under the key
+                  prefix below.
+                </p>
+                <p className="admin__modal-copy admin__modal-copy--desktop">
+                  On desktop you can also drag and drop, or choose a folder —
+                  relative paths become object keys.
                 </p>
               </div>
               <button
@@ -2337,16 +2388,36 @@ export function AdminPanel() {
                   <button
                     type="button"
                     className="admin__btn admin__btn--primary"
+                    onClick={() => cameraPhotoInputRef.current?.click()}
+                    disabled={
+                      uploading || Boolean(health && !health.r2Configured)
+                    }
+                  >
+                    Take photo
+                  </button>
+                  <button
+                    type="button"
+                    className="admin__btn admin__btn--primary"
+                    onClick={() => cameraVideoInputRef.current?.click()}
+                    disabled={
+                      uploading || Boolean(health && !health.r2Configured)
+                    }
+                  >
+                    Take video
+                  </button>
+                  <button
+                    type="button"
+                    className="admin__btn admin__btn--primary"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={
                       uploading || Boolean(health && !health.r2Configured)
                     }
                   >
-                    Choose files
+                    Choose from library
                   </button>
                   <button
                     type="button"
-                    className="admin__btn"
+                    className="admin__btn admin__drop-actions--desktop"
                     onClick={() => folderInputRef.current?.click()}
                     disabled={
                       uploading || Boolean(health && !health.r2Configured)
@@ -2355,6 +2426,30 @@ export function AdminPanel() {
                     Choose folder
                   </button>
                 </div>
+                <input
+                  id={cameraPhotoInputId}
+                  ref={cameraPhotoInputRef}
+                  className="admin__hidden"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(event) => {
+                    if (event.target.files) mergeFiles(event.target.files)
+                    event.target.value = ''
+                  }}
+                />
+                <input
+                  id={cameraVideoInputId}
+                  ref={cameraVideoInputRef}
+                  className="admin__hidden"
+                  type="file"
+                  accept="video/*"
+                  capture="environment"
+                  onChange={(event) => {
+                    if (event.target.files) mergeFiles(event.target.files)
+                    event.target.value = ''
+                  }}
+                />
                 <input
                   id={fileInputId}
                   ref={fileInputRef}
