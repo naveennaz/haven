@@ -185,8 +185,21 @@ function GalleryApp() {
 
         <header className="hero">
           <div className="hero__letter">
-            <p className="hero__brand">Haven</p>
-            <h1 className="hero__headline">Happy birthday, My Baby</h1>
+            <p className="hero__brand">
+              Haven
+              <span className="hero__brand-note">only for us</span>
+            </p>
+            <h1 className="hero__headline">
+              <span className="hero__marks" aria-hidden="true">
+                <span className="hero__mark hero__mark--heart">♥</span>
+                <span className="hero__mark hero__mark--spark">✦</span>
+                <span className="hero__mark hero__mark--bloom">❀</span>
+                <span className="hero__mark hero__mark--kiss">♡</span>
+                <span className="hero__mark hero__mark--xo">xo</span>
+              </span>
+              <span className="hero__headline-line">Happy birthday,</span>
+              <span className="hero__headline-name">My Chakkara Kutty</span>
+            </h1>
             <p className="hero__support">
               A little scrapbook of us — photos, notes, and days worth keeping.
             </p>
@@ -257,7 +270,7 @@ function GalleryApp() {
         </main>
 
         <footer className="footer">
-          <span>With love · Haven</span>
+          <span>With lots of love for my sweet heart — Naveen</span>
           <a className="footer__admin" href="/admin">
             Admin
           </a>

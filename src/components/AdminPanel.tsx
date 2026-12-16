@@ -50,6 +50,43 @@ type UploadItem = {
   remoteKey?: string
 }
 
+function uploadedBytesOf(item: UploadItem): number {
+  if (item.status === 'done') return item.file.size
+  if (item.status === 'uploading') {
+    // Stay under 100 until the file is marked done, so the batch bar
+    // does not fill while the server is still accepting the upload.
+    const percent = Math.min(99, Math.max(0, item.progress))
+    return (item.file.size * percent) / 100
+  }
+  return 0
+}
+
+function batchUploadProgress(items: UploadItem[]): {
+  percent: number
+  uploadedBytes: number
+  totalBytes: number
+  done: number
+  failed: number
+  total: number
+} {
+  const totalBytes = items.reduce((sum, item) => sum + item.file.size, 0)
+  const uploadedBytes = items.reduce((sum, item) => sum + uploadedBytesOf(item), 0)
+  const percent =
+    totalBytes <= 0
+      ? 0
+      : Math.min(100, Math.round((uploadedBytes / totalBytes) * 100))
+  return {
+    percent,
+    uploadedBytes,
+    totalBytes,
+    done: items.filter((item) => item.status === 'done').length,
+    failed: items.filter(
+      (item) => item.status === 'error' || item.status === 'cancelled',
+    ).length,
+    total: items.length,
+  }
+}
+
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -199,6 +236,44 @@ type PreviewState = {
   url: string
   kind: Exclude<MediaKind, null>
   label: string
+}
+
+function BatchProgress({
+  items,
+  active,
+}: {
+  items: UploadItem[]
+  active: boolean
+}) {
+  const batch = batchUploadProgress(items)
+  const summary = active
+    ? `Uploading ${batch.done} of ${batch.total}`
+    : `${batch.done} of ${batch.total} uploaded`
+  const detail =
+    batch.failed > 0
+      ? `${formatBytes(Math.round(batch.uploadedBytes))} of ${formatBytes(batch.totalBytes)} · ${batch.failed} failed`
+      : `${formatBytes(Math.round(batch.uploadedBytes))} of ${formatBytes(batch.totalBytes)}`
+
+  return (
+    <div className="admin__batch">
+      <p className="admin__batch-meta">
+        {summary}
+        <span>
+          {detail} · {batch.percent}%
+        </span>
+      </p>
+      <div
+        className="admin__progress admin__progress--batch"
+        role="progressbar"
+        aria-label="Overall upload progress"
+        aria-valuenow={batch.percent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <span style={{ width: `${batch.percent}%` }} />
+      </div>
+    </div>
+  )
 }
 
 export function AdminPanel() {
@@ -2580,6 +2655,11 @@ export function AdminPanel() {
                       </button>
                     </div>
                   </div>
+
+                  {(uploading ||
+                    items.some((item) => item.status !== 'queued')) && (
+                    <BatchProgress items={items} active={uploading} />
+                  )}
 
                   <ul className="admin__file-list">
                     {items.map((item) => (
